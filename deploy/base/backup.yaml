@@ -71,6 +71,9 @@ spec:
             runAsUser: 65532
             runAsGroup: 65532
             fsGroup: 65532
+            # See the server's in tomekeeper.yaml. This mounts the same blobs volume,
+            # so without it every nightly run walked every stored file first.
+            fsGroupChangePolicy: OnRootMismatch
             seccompProfile:
               type: RuntimeDefault
           containers:
