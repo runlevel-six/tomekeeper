@@ -34,7 +34,7 @@ An **extraction version bump** is called out under its own heading whenever it
 happens, because it is the one change that wants a follow-up command
 (`tome reextract`) to reach articles already in the archive.
 
-## [Unreleased]
+## [v1.5.0] — 2026-11-28
 
 **Adds migration 00026**, so this is a minor release: run the migration Job, then
 apply. No extractor change. The migration creates one empty table and backfills
@@ -1513,7 +1513,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...HEAD
+[v1.5.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.4.0...v1.5.0
 [v1.4.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.3...v1.4.0
 [v1.3.3]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.2...v1.3.3
 [v1.3.2]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.1...v1.3.2
