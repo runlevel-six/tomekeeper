@@ -50,6 +50,13 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        # Without this the kubelet re-owns every file on the blobs volume to fsGroup
+        # before each start. On a live archive that was 60,000-odd files on Ceph and
+        # about six minutes, during which this Deployment — Recreate, because the
+        # volume is ReadWriteOnce — served nothing. Everything that writes there runs
+        # as 65532:65532 under a setgid root, so once the root is right the files are
+        # too, and the walk only needs to happen when the root says otherwise.
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       initContainers:
@@ -187,6 +194,8 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         fsGroup: 65532
+        # See the server's: the same volume and the same six-minute walk.
+        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       initContainers:

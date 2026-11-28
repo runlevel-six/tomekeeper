@@ -52,6 +52,15 @@ nothing.
   already tried under the rules now in force. A slot is still retried when its rules
   change. Articles affected today are tried once more after upgrading, which records
   them, and are then left alone.
+- **A rollout no longer waits for every stored file to be re-owned.** The server,
+  the worker and the nightly backup mount the blobs volume with `fsGroup`, and by
+  default the kubelet walks every file on it to set that group before the pod may
+  start. On the instance this was measured on that was 60,000-odd files on Ceph and
+  about six minutes of the v1.4.0 rollout, all of it with no server, because the
+  server is `Recreate`. They now set `fsGroupChangePolicy: OnRootMismatch`, so the
+  walk happens only when the volume's root has the wrong group — which a volume this
+  archive has run on before does not. The first rollout with this change pays the
+  walk once more if the root is wrong, and never again after that.
 
 ## [v1.4.0] — 2026-11-28
 
