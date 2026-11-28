@@ -188,7 +188,7 @@ func (p *PostgresSearch) statement(userID UserID, q SearchQuery) (string, []any)
 	// applied once, at the end, over the union.
 	where := []string{visibleArticles}
 	if q.UnreadOnly {
-		where = append(where, `NOT COALESCE(st.read, false)`)
+		where = append(where, unreadPredicate)
 	}
 	if q.StarredOnly {
 		where = append(where, `COALESCE(st.starred, false)`)

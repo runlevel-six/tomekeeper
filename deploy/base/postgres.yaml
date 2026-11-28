@@ -51,6 +51,23 @@ spec:
       containers:
         - name: postgres
           image: postgres:16-alpine
+          # The image's defaults assume a machine shared with other things, and
+          # 128MB of shared_buffers does not hold the part of an archive every page
+          # reads. Measured on a live instance of 10,778 articles: the first list
+          # opened after a few idle hours took 1.3–7 s while the same page inside a
+          # session took about 130 ms, the difference being pages that had to come
+          # back off a network block device.
+          #
+          # 256MB holds the hot set — articles, the current bodies, feed items, the
+          # assets table and their indexes, about 100MB at that size — with room to
+          # grow, and sits well inside the memory limit below. effective_cache_size
+          # tells the planner how much the kernel is likely caching besides; it
+          # allocates nothing.
+          args:
+            - -c
+            - shared_buffers=256MB
+            - -c
+            - effective_cache_size=512MB
           ports:
             - name: postgres
               containerPort: 5432
@@ -84,7 +101,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              # shared_buffers plus connection overhead. Requesting less than the
+              # process will settle at lets the scheduler place it on a node that
+              # cannot actually hold it.
+              memory: 512Mi
             limits:
               memory: 1Gi
           volumeMounts:

@@ -178,6 +178,13 @@ Per-reference provenance lives in `feed_items`, `import_records`, and
 `(first_seen_at) WHERE fetch_status = 'ok' AND raw_blob_sha IS NOT NULL`, the
 extract worker's hot path.
 
+`articles_stream_order_idx` on
+`(COALESCE(published_at, first_seen_at) DESC, id DESC)`, the order every reading
+list is drawn in, so a page of fifty reads fifty rather than the whole archive. The
+expression must stay identical to `streamSortKey` in `internal/store/reading.go`,
+since a planner only matches an expression index to the same expression;
+`TestStreamUsesOrderIndex` fails if they drift.
+
 ### `article_content`
 
 Extraction is a derived, versioned view over the raw fetch, not the article
@@ -329,7 +336,7 @@ Per-domain extraction overrides.
 | `requires_js` | `boolean` | Needs a headless render. **Household only.** |
 | `user_agent` | `text` | Identity sent to this domain instead of the default, loaded into the HTTP client and the renderer at worker startup. For origins that filter on the *shape* of the User-Agent rather than on conduct. **Household only.** |
 | `rate_limit_rps` | `numeric` | Per-host request rate, loaded into the HTTP client at worker startup. **Household only.** |
-| `ruleset_key` | `text` | The extraction half of this rule, hashed. A body whose own `ruleset_key` differs from this is one the rule would no longer produce, which is how a sweep finds work nobody queued. Written by the store from the same function that stamps a body, so the two sides cannot drift. |
+| `ruleset_key` | `text` | The extraction half of this rule, hashed. A body whose own `ruleset_key` differs from this is one the rule would no longer produce, which is how a sweep finds work nobody queued. Written by the store from the same function that stamps a body, so the two sides cannot drift. Rules written before migration 00019 had the column's empty default until 00025 computed it, and until then every body under them read as stale. |
 | `notes` | `text` | Why the rule exists. |
 
 **The two halves of a rule have different owners**, and a check constraint holds the

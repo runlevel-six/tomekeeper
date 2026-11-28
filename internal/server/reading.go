@@ -64,6 +64,26 @@ type pageData struct {
 }
 
 func (s *Server) pageData(r *http.Request, nav string) pageData {
+	d := s.fragmentPageData(r, nav)
+
+	// A failed count is not worth failing a page over — the reader came here to
+	// read, not to see a number.
+	if n, err := s.store.UnreadTotal(r.Context(), d.User); err != nil {
+		s.log.Warn("counting unread failed", "error", err)
+	} else {
+		d.Unread = n
+	}
+	return d
+}
+
+// fragmentPageData is pageData for a response that is rows rather than a document.
+//
+// The unread total is drawn into the document's chrome — the title, the nav badge,
+// data-unread — and a fragment of rows replaces none of those. Counting it anyway
+// meant every page of infinite scroll paid for a whole-archive count nobody saw.
+// Preferences are still read: they are a primary-key lookup, and a row template
+// that one day reads one should not find it silently zero.
+func (s *Server) fragmentPageData(r *http.Request, nav string) pageData {
 	account := signedInAccount(r)
 	userID := account.ID
 
@@ -88,14 +108,6 @@ func (s *Server) pageData(r *http.Request, nav string) pageData {
 		d.MarkReadOnScroll = prefs.MarkReadOnScroll
 		d.DefaultPollInterval = prefs.DefaultPollInterval
 		d.RetainAfterRead = prefs.RetainAfterRead
-	}
-
-	// A failed count is not worth failing a page over — the reader came here to
-	// read, not to see a number.
-	if counts, err := s.store.UnreadCountsFor(r.Context(), userID); err != nil {
-		s.log.Warn("counting unread failed", "error", err)
-	} else {
-		d.Unread = counts.Total
 	}
 	return d
 }
@@ -267,8 +279,17 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 		return
 	}
 
+	// Decided before the page data, because a fragment of rows has no chrome to
+	// draw the unread total into and should not pay to count it. See
+	// fragmentPageData.
+	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
+	chrome := s.pageData
+	if fragment {
+		chrome = s.fragmentPageData
+	}
+
 	page := streamPage{
-		pageData: s.pageData(r, spec.Nav),
+		pageData: chrome(r, spec.Nav),
 		Heading:  spec.Heading,
 		Empty:    spec.Empty,
 		From:     spec.Token,
@@ -280,8 +301,6 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 		page.NextPage = pageURL(spec.Path, "before", formatCursor(last.SortAt, last.ArticleID))
 	}
 	page.Items = items
-
-	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
 
 	// AtEnd is what makes the end of a list a place rather than an accident. With
 	// rows appended as they are revealed, the last screenful is where a reader has

@@ -17,6 +17,9 @@ services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    # Room for the part of the archive every page reads; see the same setting in
+    # deploy/base/postgres.yaml for the measurement behind it.
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=512MB"]
     environment:
       POSTGRES_USER: tome
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

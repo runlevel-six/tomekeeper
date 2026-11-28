@@ -29,6 +29,25 @@ func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	// on connection acquisition is indistinguishable from a deadlock.
 	cfg.ConnConfig.ConnectTimeout = 10 * time.Second
 
+	// JIT off for every connection this application opens.
+	//
+	// Postgres compiles a query to machine code once its estimated cost passes
+	// jit_above_cost, and the access-scoping predicate every reader query carries
+	// (an OR of two EXISTS) inflates those estimates by two orders of magnitude.
+	// So the queries a page is drawn from were all being compiled, and compiling
+	// cost more than running: 44 ms of the unread list's 104 ms on a live archive,
+	// 17 ms of the unread count's 44. JIT pays off for long analytical scans over
+	// millions of rows; nothing this application runs is that, and the queries
+	// that come closest are the ones a reader is waiting on.
+	//
+	// Set here rather than in postgresql.conf so it holds on any Postgres this is
+	// pointed at, including a managed one whose configuration is not ours. Only
+	// set when the URL has not chosen otherwise, so an operator can still turn it
+	// back on with ?jit=on.
+	if _, chosen := cfg.ConnConfig.RuntimeParams["jit"]; !chosen {
+		cfg.ConnConfig.RuntimeParams["jit"] = "off"
+	}
+
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("creating connection pool: %w", err)

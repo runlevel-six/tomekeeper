@@ -109,11 +109,11 @@ func (s *Server) handleMarkScrolledRead(w http.ResponseWriter, r *http.Request) 
 	//
 	// A failure costs the update and not the request: the rows were marked, and the
 	// numbers correct themselves on the next page load as they always did.
-	if counts, err := s.store.UnreadCountsFor(r.Context(), userID); err != nil {
+	if total, err := s.store.UnreadTotal(r.Context(), userID); err != nil {
 		s.log.Warn("counting unread after a scrolled mark failed", "error", err)
 	} else {
 		w.Header().Set("HX-Trigger",
-			fmt.Sprintf(`{"tome:unread":{"count":%d}}`, counts.Total))
+			fmt.Sprintf(`{"tome:unread":{"count":%d}}`, total))
 	}
 
 	items := make([]any, 0, len(marked))
