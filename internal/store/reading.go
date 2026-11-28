@@ -54,16 +54,28 @@ const ExcerptLength = 320
 // otherwise sort its entire archive to the bottom, and rather than first_seen_at
 // alone because a first poll ingests a decade of history in one second and would
 // present it in whatever order the feed happened to list it.
-const streamOrder = `COALESCE(a.published_at, a.first_seen_at) DESC, a.id DESC`
+const streamOrder = streamSortKey + ` DESC, a.id DESC`
 
 // streamOrderReversed is the same order walked upwards, which is what finding
 // the article *above* a given one requires.
-const streamOrderReversed = `COALESCE(a.published_at, a.first_seen_at) ASC, a.id ASC`
+const streamOrderReversed = streamSortKey + ` ASC, a.id ASC`
 
 // streamSortKey is the expression both orders sort on, written once because a
 // keyset comparison and an ORDER BY that disagree page incorrectly in a way no
 // test notices until the boundary row.
+//
+// Migration 00024 indexes exactly this expression (articles_stream_order_idx), and
+// a planner only matches an expression index to the identical expression. Change
+// one and the other must follow, or every list goes back to reading the whole
+// archive — TestStreamUsesOrderIndex is there to notice.
 const streamSortKey = `COALESCE(a.published_at, a.first_seen_at)`
+
+// unreadPredicate is "this reader has not read it", over the state row joined as
+// `st`, which is absent for an article nobody has touched.
+//
+// Shared by the stream filter and the unread tallies so that the badge and the list
+// cannot disagree about what unread means.
+const unreadPredicate = `st.read IS NOT TRUE`
 
 // StreamQuery selects and pages through a reader's articles.
 type StreamQuery struct {
@@ -208,13 +220,20 @@ func (q StreamQuery) filter(userID UserID) streamFilter {
 	}
 
 	if q.UnreadOnly {
-		// COALESCE, because an article nobody has touched has no state row at all
-		// and is unread by definition.
+		// IS NOT TRUE, because an article nobody has touched has no state row at all
+		// and is unread by definition: NULL and false are both unread.
+		//
+		// Written this way rather than as NOT COALESCE(st.read, false), which means
+		// the same thing, because the planner can estimate this one from the column's
+		// statistics and cannot see through a COALESCE at all. Blind, it assumed a
+		// third of the archive was unread and walked the stream-order index across
+		// every article looking for them — 43,603 pages to find 5 unread articles,
+		// against 2,189 when it knows unread is rare. See unreadPredicate.
 		if q.ReadWithin > 0 {
-			add(`(NOT COALESCE(st.read, false)
+			add(`(`+unreadPredicate+`
 			      OR st.read_at > now() - make_interval(secs => ?))`, q.ReadWithin.Seconds())
 		} else {
-			f.where = append(f.where, `NOT COALESCE(st.read, false)`)
+			f.where = append(f.where, unreadPredicate)
 		}
 	}
 	if q.StarredOnly {
@@ -428,8 +447,12 @@ type MarkedRead struct {
 	Kept      bool
 }
 
-// Stream returns a page of the user's articles, newest first.
-func (s *Store) Stream(ctx context.Context, userID UserID, q StreamQuery) ([]StreamItem, error) {
+// streamSQL is the query Stream runs and its arguments.
+//
+// Separate from Stream so a test can EXPLAIN exactly what a list executes: the
+// stream-order index only helps while this query's sort expression is the one the
+// index was built on, and nothing else would notice them drifting apart.
+func (q StreamQuery) streamSQL(userID UserID) (string, []any) {
 	limit := q.Limit
 	switch {
 	case limit <= 0:
@@ -450,16 +473,42 @@ func (s *Store) Stream(ctx context.Context, userID UserID, q StreamQuery) ([]Str
 
 	args = append(args, limit)
 
+	// Two steps: choose the page, then dress it.
+	//
+	// `page` decides *which* articles are on this page using only what the filter
+	// needs — articles and this reader's state row — and stops at the limit. Bodies,
+	// pictures and feed titles are then joined for those rows alone. Written as one
+	// query with every join up front, the planner was free to join a body, a
+	// thumbnail and a feed title to every visible article before sorting and
+	// discarding all but fifty, and on the unread list it did: every current body in
+	// the archive read to show five headlines.
+	//
+	// MATERIALIZED, so the planner cannot fold the joins back in above the LIMIT and
+	// undo the point of the split.
+	//
+	// The outer state join repeats the one inside `page` rather than carrying its
+	// columns out. That keeps the filter's view of `st` and the select list's view
+	// of `st` the same alias over the same row, which is what the filter's
+	// predicates are written against, at the cost of fifty primary-key lookups.
 	query := `
+		WITH page AS MATERIALIZED (
+			SELECT a.id, ` + streamSortKey + ` AS sort_at
+			FROM articles a
+			LEFT JOIN article_state st ON st.article_id = a.id AND st.user_id = $1
+			WHERE ` + strings.Join(where, "\n			  AND ") + `
+			ORDER BY ` + streamOrder + `
+			LIMIT $` + strconv.Itoa(len(args)) + `
+		)
 		SELECT a.id, COALESCE(a.title, ''), COALESCE(a.author, ''), COALESCE(a.site_name, ''),
 		       a.url_canonical, a.published_at, a.first_seen_at,
-		       COALESCE(a.published_at, a.first_seen_at) AS sort_at,
+		       p.sort_at,
 		       a.assets_status, a.fetch_status, COALESCE(a.fetch_error, ''),
 		       COALESCE(c.word_count, 0), left(COALESCE(c.content_text, ''), ` +
 		strconv.Itoa(ExcerptLength) + `), (c.id IS NOT NULL),
 		       COALESCE(st.read, false), COALESCE(st.starred, false), COALESCE(st.kept, false),
 		       COALESCE(feed.title, ''), COALESCE(thumb.fs_path, '')
-		FROM articles a
+		FROM page p
+		JOIN articles a ON a.id = p.id
 		` + ownedBody + `
 		` + leadImage + `
 		LEFT JOIN article_state st ON st.article_id = a.id AND st.user_id = $1
@@ -473,9 +522,14 @@ func (s *Store) Stream(ctx context.Context, userID UserID, q StreamQuery) ([]Str
 			ORDER BY fi3.seen_at, fi3.id
 			LIMIT 1
 		) feed ON true
-		WHERE ` + strings.Join(where, "\n		  AND ") + `
-		ORDER BY ` + streamOrder + `
-		LIMIT $` + strconv.Itoa(len(args))
+		ORDER BY p.sort_at DESC, p.id DESC`
+
+	return query, args
+}
+
+// Stream returns a page of the user's articles, newest first.
+func (s *Store) Stream(ctx context.Context, userID UserID, q StreamQuery) ([]StreamItem, error) {
+	query, args := q.streamSQL(userID)
 
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -716,7 +770,7 @@ func (s *Store) UnreadCountsFor(ctx context.Context, userID UserID) (UnreadCount
 		  JOIN feed_items fi ON fi.feed_id = f.id
 		  JOIN articles a ON a.id = fi.article_id
 		  LEFT JOIN article_state st ON st.article_id = a.id AND st.user_id = $1
-		WHERE f.user_id = $1 AND NOT COALESCE(st.read, false)
+		WHERE f.user_id = $1 AND `+unreadPredicate+`
 		GROUP BY f.id`, userID)
 	if err != nil {
 		return UnreadCounts{}, fmt.Errorf("counting unread for user %d: %w", userID, err)
@@ -737,15 +791,32 @@ func (s *Store) UnreadCountsFor(ctx context.Context, userID UserID) (UnreadCount
 		return UnreadCounts{}, err
 	}
 
+	total, err := s.UnreadTotal(ctx, userID)
+	if err != nil {
+		return UnreadCounts{}, err
+	}
+	counts.Total = total
+
+	return counts, nil
+}
+
+// UnreadTotal is how many articles this reader has not read — the number in the
+// title, the nav badge and on the app icon.
+//
+// Its own query because almost every caller wants only this. Every page drew it
+// through UnreadCountsFor, which also counts per feed, so every page paid for a
+// per-feed breakdown that only the feeds page shows. UnreadCountsFor uses this for
+// its own total, so the badge and the feeds page cannot disagree about the number.
+func (s *Store) UnreadTotal(ctx context.Context, userID UserID) (int64, error) {
+	var n int64
 	if err := s.pool.QueryRow(ctx, `
 		SELECT count(*) FROM articles a
 		LEFT JOIN article_state st ON st.article_id = a.id AND st.user_id = $1
-		WHERE `+visibleArticles+` AND NOT COALESCE(st.read, false)`,
-		userID).Scan(&counts.Total); err != nil {
-		return UnreadCounts{}, fmt.Errorf("counting unread total for user %d: %w", userID, err)
+		WHERE `+visibleArticles+` AND `+unreadPredicate,
+		userID).Scan(&n); err != nil {
+		return 0, fmt.Errorf("counting unread total for user %d: %w", userID, err)
 	}
-
-	return counts, nil
+	return n, nil
 }
 
 // NeedsAttention is one entry in the failed-fetch queue.

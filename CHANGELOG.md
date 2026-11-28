@@ -34,6 +34,72 @@ An **extraction version bump** is called out under its own heading whenever it
 happens, because it is the one change that wants a follow-up command
 (`tome reextract`) to reach articles already in the archive.
 
+## [Unreleased]
+
+**Adds migrations 00024 and 00025**, so this is a minor release: run the migration
+Job, then apply. No extractor change. Both migrations are quick: one index, and an
+update of the domain rules written before 00019.
+
+### Fixed
+
+- **Lists load in time proportional to the page, not the archive.** Every list was
+  drawn by reading every article the reader could see, joining each one's body,
+  picture and feed title, sorting them all and keeping fifty. Migration `00024`
+  indexes the reading order, and the stream now chooses its page from articles and
+  reading state alone before fetching bodies, pictures and feed titles for those
+  rows only. Measured against a copy of a live archive of 10,778 articles: Everything
+  from 408 ms to 19 ms, a feed from 87 ms to 20 ms, Unread from 82 ms to 18 ms, and
+  each further page of infinite scroll from 411 ms to 22 ms. The difference was
+  worst after the server had sat idle for a few hours: those first loads took
+  1.3–7 seconds on the live instance, most of it reading from disk the parts of
+  the archive these queries no longer touch.
+- **The rule-change sweep stopped re-extracting the same articles every minute.**
+  Rules written before migration `00019` kept the empty default for
+  `ruleset_key`, so every body they had produced looked stale. Each minute the sweep
+  queued a full batch of 100 re-extractions that found nothing to do — about 144,000
+  jobs a day on the instance where this was found. Migration `00025` computes the
+  key those rules always should have had. It matches the key already stored on their
+  bodies, so nothing is actually re-extracted.
+- **JIT compilation is off for the application's connections.** Postgres was
+  compiling every reader query to machine code, because the access-scoping
+  predicate inflates their cost estimates, and compiling took longer than running —
+  44 of the unread list's 104 ms. Set it back with `?jit=on` in
+  `TOME_DATABASE_URL` if you have a reason to.
+- **Infinite scroll no longer recounts the whole unread total on every page**, which
+  it then never drew. Ordinary pages also no longer count unread per feed when they
+  only show the total.
+
+### Changed
+
+- **The bundled Postgres gets 256 MB of `shared_buffers`** (it had the image's
+  128 MB) and requests 512 Mi rather than 256 Mi, in both `deploy/base` and
+  `compose.yaml`. The part of an archive every page reads no longer fits in 128 MB
+  at around ten thousand articles. Applying the change restarts the database pod.
+
+## [v1.3.3] — 2026-11-16
+
+A fix only: no migration, so upgrading is a tag change and an apply — but **the
+extractor version changed**, so run `tome reextract` once afterwards.
+
+### Extraction version 9
+
+**A caption a domain rule selects is stored as a caption.** The reader styles a
+`<figcaption>` smaller and set apart from the prose, but many sites mark a caption
+only with a class, and the sanitizer drops every class — so gallery and lead-image
+captions were stored as bare blocks and read at body size. The domain-rule rung now
+stores an element as a `figcaption` when an image names it with `aria-labelledby` or
+`aria-describedby`, or when a caption class (`wp-caption-text`, a lightbox's
+`pswp-caption-content`) sits beside an image. An element holding a picture is never
+renamed, and neither is one inside a paragraph.
+
+Only that rung: the extractor libraries discard `figcaption` text when they rebuild a
+body, so marking captions ahead of them deleted the captions instead.
+
+Measured over every re-extractable body in a real archive (9,197): **918 change, all
+on the one site whose rule this reaches, and no text changes anywhere.**
+
+Run `tome reextract` once after upgrading.
+
 ## [v1.3.2] — 2026-11-16
 
 Fixes only: no migration, so upgrading is a tag change and an apply — but **the
@@ -1419,7 +1485,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.2...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.3...HEAD
+[v1.3.3]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.2...v1.3.3
 [v1.3.2]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.1...v1.3.2
 [v1.3.1]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.0...v1.3.1
 [v1.3.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.2.2...v1.3.0

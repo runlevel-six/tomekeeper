@@ -227,7 +227,7 @@ func (s *Store) CountVisibleArticles(ctx context.Context, userID UserID) (int64,
 // would read as "no longer unread". The archive it is measured against holds a few
 // thousand articles and the response is a few tens of kilobytes.
 func (s *Store) UnreadArticleIDs(ctx context.Context, userID UserID) ([]ArticleID, error) {
-	return s.articleIDs(ctx, userID, `NOT COALESCE(st.read, false)`,
+	return s.articleIDs(ctx, userID, unreadPredicate,
 		"listing unread article ids")
 }
 
