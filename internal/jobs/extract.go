@@ -150,6 +150,17 @@ func (w *ExtractArticleWorker) Work(ctx context.Context, job *river.Job[ExtractA
 		}
 	}
 
+	// The rules this ran under, for every slot — readers' as well as the household's,
+	// and before the error is handled for the same reason as above. Without it the
+	// rule-change sweep cannot tell a slot that was tried under the current rules and
+	// stayed bodyless, or kept its old body, from one nobody has tried, and it offered
+	// such slots again every minute. See RecordAttemptedRules.
+	//
+	// Not fatal either: losing it costs one more attempt on the sweep's next pass.
+	if err := w.store.RecordAttemptedRules(ctx, id, owner, rulesetKey); err != nil {
+		log.Warn("could not record the rules this extraction ran under", "error", err)
+	}
+
 	if err != nil {
 		if errors.Is(err, extract.ErrNoContent) {
 			// An article that already has a body is not a failure. A bulk

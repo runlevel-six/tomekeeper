@@ -30,10 +30,17 @@ type StaleBody struct {
 // Deliberately over-inclusive rather than exact. It compares against the most
 // specific rule matching each host, which is *usually* the effective one but is not
 // guaranteed to be when a reader holds rules at two levels; the job it enqueues
-// resolves the effective rule properly and skips if the body is already current. An
-// unnecessary job costs one query. A missed one costs a reader an article that
-// silently never updates, which is the failure this whole mechanism exists to
-// prevent.
+// resolves the effective rule properly and skips if the body is already current. A
+// missed job costs a reader an article that silently never updates, which is the
+// failure this whole mechanism exists to prevent.
+//
+// Over-inclusive once, not forever. A slot can stay stale-looking after it has been
+// tried: a page no extractor can read stays bodyless, and a re-extraction that
+// produces nothing keeps the old body on purpose. Offering those again on every pass is what
+// the sweep did until 00026 — three articles every minute on the live instance, at
+// a few hundred milliseconds each rather than the "one query" this comment once
+// promised — so a slot whose last attempt ran under the rules now in force is not
+// offered again until those rules change. See RecordAttemptedRules.
 //
 // Suffix matching is done with right() rather than LIKE: `host LIKE '%' || domain`
 // would match notexample.com for example.com, and this project has already paid for
@@ -62,6 +69,16 @@ func (s *SystemStore) StaleBodies(ctx context.Context, limit int) ([]StaleBody, 
 		-- imported copy may be the only surviving record of a page that is gone,
 		-- and a rule cannot conjure a better one out of a page nobody has.
 		WHERE (c.id IS NULL OR (NOT c.immutable AND c.ruleset_key IS DISTINCT FROM ap.ruleset_key))
+		  -- And nobody has tried this slot under these rules yet. An attempt can
+		  -- leave a slot looking stale for good — a page no extractor can read stays
+		  -- bodyless, and a re-extraction that finds nothing keeps the old body —
+		  -- and without this the sweep offered such slots on every pass, forever.
+		  AND NOT EXISTS (
+			SELECT 1 FROM extraction_attempts x
+			 WHERE x.article_id = ap.article_id
+			   AND COALESCE(x.user_id, 0) = ap.user_id
+			   AND x.ruleset_key = ap.ruleset_key
+		  )
 		ORDER BY ap.user_id, ap.article_id
 		LIMIT $1`, limit)
 	if err != nil {

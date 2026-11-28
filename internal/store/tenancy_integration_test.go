@@ -662,3 +662,85 @@ func TestARuleDoesNotSupersedeAnImportedBody(t *testing.T) {
 		t.Error("the ordinary article was not offered; the test proves nothing about immutability")
 	}
 }
+
+// A slot that keeps an old body after its new rule produced nothing is offered once,
+// not forever.
+//
+// The extraction job deliberately keeps an existing body when re-extraction finds
+// nothing, so that body's ruleset key stays the old one and it looks stale for good.
+// Only a record of having tried under the current rules can tell the sweep it was
+// done — and only a record under *those* rules: an attempt from before the change is
+// no reason to stop.
+func TestTheSweepStopsOfferingAKeptBodyOnceTried(t *testing.T) {
+	_, s, alice := dbtest.SetupWithUser(t)
+	ctx := t.Context()
+	system := s.System()
+
+	articleID := shareOneArticle(t, s, alice)
+	if err := s.RecordFetchSuccess(ctx, articleID,
+		store.FetchedPage{SHA: "sha-kept", Path: "articles/kept/raw.html.gz"}); err != nil {
+		t.Fatalf("RecordFetchSuccess() = %v", err)
+	}
+	// The household's body, extracted under no rule at all.
+	if _, err := s.InsertContent(ctx, store.ContentParams{
+		ArticleID: articleID, Owner: store.Household(),
+		ExtractorName: "trafilatura", ExtractorVersion: "9",
+		ContentOrigin: store.OriginFetched,
+		HTML:          "<p>old</p>", Text: "old", WordCount: 1,
+	}); err != nil {
+		t.Fatalf("InsertContent() = %v", err)
+	}
+	if err := system.UpsertDomainRule(ctx, store.DomainRule{
+		Domain: "example.com", ContentSelector: "main.story",
+	}); err != nil {
+		t.Fatalf("UpsertDomainRule() = %v", err)
+	}
+	rule, err := system.EffectiveRuleFor(ctx, store.HouseholdRule, "example.com")
+	if err != nil {
+		t.Fatalf("EffectiveRuleFor() = %v", err)
+	}
+
+	offered := func() bool {
+		t.Helper()
+		stale, err := system.StaleBodies(ctx, 50)
+		if err != nil {
+			t.Fatalf("StaleBodies() = %v", err)
+		}
+		for _, b := range stale {
+			if b.ID == articleID && b.UserID == store.HouseholdRule {
+				return true
+			}
+		}
+		return false
+	}
+
+	if !offered() {
+		t.Fatal("a body from before the rule is not offered; the test proves nothing")
+	}
+
+	// Tried under the old rules — what an attempt before the change leaves behind.
+	if err := s.RecordAttemptedRules(ctx, articleID, store.Household(), ""); err != nil {
+		t.Fatalf("RecordAttemptedRules(old) = %v", err)
+	}
+	if !offered() {
+		t.Error("an attempt under the previous rules stopped the sweep from offering the new ones")
+	}
+
+	// Tried under the current rule, which found nothing and kept the old body.
+	if err := s.RecordAttemptedRules(ctx, articleID, store.Household(), rule.RulesetKey()); err != nil {
+		t.Fatalf("RecordAttemptedRules(current) = %v", err)
+	}
+	if offered() {
+		t.Error("the sweep still offers a slot already tried under the current rule")
+	}
+
+	// One row per slot: the second attempt replaced the first rather than adding to it.
+	var rows int
+	if err := s.Pool().QueryRow(ctx,
+		`SELECT count(*) FROM extraction_attempts WHERE article_id = $1`, articleID).Scan(&rows); err != nil {
+		t.Fatalf("counting attempts: %v", err)
+	}
+	if rows != 1 {
+		t.Errorf("%d attempt rows for one slot, want 1", rows)
+	}
+}

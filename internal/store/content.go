@@ -131,6 +131,36 @@ func (s *Store) RecordExtractAttempt(
 	return nil
 }
 
+// RecordAttemptedRules notes which rules one body slot's extraction just ran under,
+// whatever it produced.
+//
+// What lets the rule-change sweep stop. StaleBodies offers a slot whose body is
+// missing or was produced under other rules, and an attempt can leave it that way
+// for good: a page the extractors cannot read stays bodyless, and a slot whose
+// re-extraction under new rules produces nothing keeps its old body on purpose. Without a record of having
+// tried, the sweep offered those slots again every minute, forever. With it, a slot
+// is offered once per change of rules.
+//
+// Per slot rather than per article, because a reader's attempt says nothing about
+// the household's and the reverse: owner is nil for the household, as everywhere
+// else bodies are kept. Unlike RecordExtractAttempt this is written for readers too,
+// since a reader whose extraction produces nothing is exactly a slot that stays
+// empty.
+func (s *Store) RecordAttemptedRules(
+	ctx context.Context, id ArticleID, owner *UserID, rulesetKey string,
+) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO extraction_attempts (article_id, user_id, ruleset_key)
+		VALUES ($1, $2, $3)
+		ON CONFLICT (article_id, COALESCE(user_id, 0)) DO UPDATE
+		SET ruleset_key  = EXCLUDED.ruleset_key,
+		    attempted_at = now()`, id, owner, rulesetKey)
+	if err != nil {
+		return fmt.Errorf("recording the rules article %d was extracted under: %w", id, err)
+	}
+	return nil
+}
+
 // RecordFetchFailure marks an article as failed to fetch, with the reason.
 //
 // The reason is kept because the failed-fetch queue is what makes the

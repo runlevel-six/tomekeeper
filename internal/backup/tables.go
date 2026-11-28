@@ -51,13 +51,20 @@ var dumpOrder = []string{
 // when the dump was taken and the worker starts chasing articles that may no longer
 // exist. A queue is derivable from the archive — the schedulers re-enqueue what is
 // outstanding within a minute — so rebuilding beats resurrecting.
+//
+// `extraction_attempts` is the same kind of thing: a note of which rules each body
+// slot was last tried under, there only so the rule-change sweep stops offering a page
+// nobody can extract. Without it a restored archive tries each bodyless slot once more
+// and writes the note again. Carrying it would also pin restored articles to attempts
+// made under rules the restore may not have.
 var skipTables = map[string]string{
-	"goose_db_version":   "the schema's own bookkeeping; a restore migrates first",
-	"river_job":          "the job queue, which is rebuilt rather than resurrected",
-	"river_leader":       "queue leadership, meaningless on another machine",
-	"river_migration":    "River's own schema bookkeeping",
-	"river_notification": "queue notifications, transient by nature",
-	"river_queue":        "queue metadata, rebuilt on start",
+	"extraction_attempts": "which rules each body slot was last tried under; rewritten by the next attempt",
+	"goose_db_version":    "the schema's own bookkeeping; a restore migrates first",
+	"river_job":           "the job queue, which is rebuilt rather than resurrected",
+	"river_leader":        "queue leadership, meaningless on another machine",
+	"river_migration":     "River's own schema bookkeeping",
+	"river_notification":  "queue notifications, transient by nature",
+	"river_queue":         "queue metadata, rebuilt on start",
 }
 
 // tableColumns lists a table's columns in ordinal order, excluding generated ones.
