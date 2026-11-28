@@ -34,6 +34,25 @@ An **extraction version bump** is called out under its own heading whenever it
 happens, because it is the one change that wants a follow-up command
 (`tome reextract`) to reach articles already in the archive.
 
+## [Unreleased]
+
+**Adds migration 00026**, so this is a minor release: run the migration Job, then
+apply. No extractor change. The migration creates one empty table and backfills
+nothing.
+
+### Fixed
+
+- **The rule-change sweep stops offering what it has already tried.** A page no
+  extractor can read stays bodyless, and a re-extraction that finds nothing keeps
+  the old body. Either way the slot still looked stale, so the sweep queued it again
+  every minute, forever: three articles on the instance where v1.4.0 was measured,
+  and the same would have happened per reader for anybody whose rule left a page
+  unreadable. Each extraction now records the rules it ran under, per article and
+  per reader (migration `00026`, `extraction_attempts`), and the sweep skips a slot
+  already tried under the rules now in force. A slot is still retried when its rules
+  change. Articles affected today are tried once more after upgrading, which records
+  them, and are then left alone.
+
 ## [v1.4.0] — 2026-11-28
 
 **Adds migrations 00024 and 00025**, so this is a minor release: run the migration

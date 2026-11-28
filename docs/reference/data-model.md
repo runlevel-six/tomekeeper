@@ -396,6 +396,32 @@ Idempotency bookkeeping for imports.
 one person's instance. Two users importing their own Wallabag libraries would
 otherwise collide.
 
+### `extraction_attempts`
+
+Which rules each body slot's last extraction ran under, whatever it produced.
+Added by migration 00026.
+
+| Column | Type | Notes |
+|---|---|---|
+| `article_id` | `bigint` | References `articles`, cascading. |
+| `user_id` | `bigint` | The reader whose slot this is, or `NULL` for the household's, as on `article_content`. Cascades with the account. |
+| `ruleset_key` | `text` | The `ruleset_key` the attempt resolved — the same hash a body records. |
+| `attempted_at` | `timestamptz` | When, for diagnosis only. |
+
+One row per slot, held by a unique index on `(article_id, COALESCE(user_id, 0))`
+and upserted by every extraction.
+
+It exists for the rule-change sweep. A slot whose body is missing or was produced
+under other rules looks stale, and some never stop looking it: a page no extractor
+can read stays bodyless, and a re-extraction that finds nothing keeps the old body.
+The sweep offered those every minute until this table let it skip a slot already
+tried under the rules now in force. `articles.extract_attempt_version` could not
+serve, being one column per article — the household's only — and silent about
+rules.
+
+Not in backups: it is rewritten by the next attempt, so a restored archive tries
+each bodyless slot once more and records it again.
+
 ## River's tables
 
 The job queue owns its own schema, migrated separately by `tome migrate`.
