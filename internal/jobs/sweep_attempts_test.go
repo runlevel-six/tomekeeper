@@ -3,6 +3,7 @@ package jobs
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -64,7 +65,7 @@ func TestTheSweepStopsOfferingWhatCannotBeExtracted(t *testing.T) {
 
 	t.Run("the household's page that nothing can read", func(t *testing.T) {
 		// Too little on the page for any rung, and no feed body to fall back on.
-		id := storedPage(t, s, blobs, alice, "https://empty.example/story",
+		id := storedPage(ctx, t, s, blobs, alice, "https://empty.example/story",
 			`<html><body><p>Subscribe to read.</p></body></html>`)
 		if err := system.UpsertDomainRule(ctx, store.DomainRule{
 			Domain: "empty.example", ContentSelector: "article.story",
@@ -104,7 +105,7 @@ func TestTheSweepStopsOfferingWhatCannotBeExtracted(t *testing.T) {
 		// empty slot is the loop again, one reader at a time. (A selector that merely
 		// matches nothing on a readable page is not this case: the ladder falls
 		// through and the reader gets a body of their own.)
-		id := storedPage(t, s, blobs, alice, "https://paywall.example/story",
+		id := storedPage(ctx, t, s, blobs, alice, "https://paywall.example/story",
 			`<html><body><p>Log in to continue.</p></body></html>`)
 		run(t, id, store.HouseholdRule)
 
@@ -135,9 +136,15 @@ func TestTheSweepStopsOfferingWhatCannotBeExtracted(t *testing.T) {
 }
 
 // storedPage archives one page the way a fetch would and subscribes a reader to it.
-func storedPage(t *testing.T, s *store.Store, blobs blob.Store, reader store.UserID, url, html string) store.ArticleID {
+//
+// Takes the caller's context rather than making its own from t: it is called from
+// subtests, whose t would give it a different context from the one the rest of the
+// test runs under — which contextcheck rightly objects to.
+func storedPage(
+	ctx context.Context, t *testing.T,
+	s *store.Store, blobs blob.Store, reader store.UserID, url, html string,
+) store.ArticleID {
 	t.Helper()
-	ctx := t.Context()
 
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)
@@ -159,6 +166,16 @@ func storedPage(t *testing.T, s *store.Store, blobs blob.Store, reader store.Use
 	if err := s.RecordFetchSuccess(ctx, id, store.FetchedPage{SHA: "sha-" + path, Path: path}); err != nil {
 		t.Fatalf("RecordFetchSuccess() = %v", err)
 	}
-	subscribe(t, s, reader, id, url+".xml")
+	// The subscription inline rather than through subscribe, which makes its own
+	// context for the same reason this function no longer does.
+	feedID, _, err := s.UpsertFeed(ctx, reader, store.FeedParams{FeedURL: url + ".xml", Title: "Example"})
+	if err != nil {
+		t.Fatalf("UpsertFeed() = %v", err)
+	}
+	if _, err := s.InsertFeedItem(ctx, reader, store.FeedItemParams{
+		FeedID: feedID, ArticleID: id, GUID: url, Title: "Story",
+	}); err != nil {
+		t.Fatalf("InsertFeedItem() = %v", err)
+	}
 	return id
 }
