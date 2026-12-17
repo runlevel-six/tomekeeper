@@ -19,6 +19,7 @@ import (
 	"github.com/runlevel-six/tomekeeper/internal/blob"
 	"github.com/runlevel-six/tomekeeper/internal/config"
 	"github.com/runlevel-six/tomekeeper/internal/httpclient"
+	"github.com/runlevel-six/tomekeeper/internal/oidclogin"
 	"github.com/runlevel-six/tomekeeper/internal/session"
 	"github.com/runlevel-six/tomekeeper/internal/store"
 )
@@ -85,6 +86,11 @@ type Deps struct {
 	// extraction all belong to the worker, and this deliberately stays the single
 	// exception rather than becoming a second fetcher.
 	Fetch *httpclient.Client
+
+	// OIDC runs single sign-on. Nil, which is what an unconfigured TOME_OIDC_*
+	// produces, mounts none of its routes: the sign-in page has no button and
+	// /login/oidc is a 404.
+	OIDC *oidclogin.Client
 }
 
 // Server wraps an http.Server with this application's routes, timeouts, and
@@ -102,6 +108,7 @@ type Server struct {
 	fetch     *httpclient.Client
 	jobs      *river.Client[pgx.Tx]
 	assetURLs *asseturl.Signer
+	oidc      *oidclogin.Client
 	ui        *ui
 }
 
@@ -119,6 +126,7 @@ func New(cfg *config.Config, log *slog.Logger, deps Deps, checks ...Check) *Serv
 		search: deps.Search, blobs: deps.Blobs, blobRoot: deps.BlobRoot,
 		fetch: deps.Fetch, jobs: deps.Jobs,
 		assetURLs: deps.AssetURLs,
+		oidc:      deps.OIDC,
 	}
 	if s.search == nil && s.store != nil {
 		s.search = s.store.Search()
@@ -179,6 +187,17 @@ func (s *Server) mountWeb(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /login", s.handleLoginForm)
 	mux.HandleFunc("POST /login", s.handleLogin)
+
+	// Single sign-on, only when it is configured. The callback is unauthenticated
+	// by necessity, like the sign-in form; the sealed flow cookie and the verified
+	// ID token are its credential. Linking and unlinking change how an account can
+	// be entered, so they sit behind requireUser.
+	if s.oidc != nil {
+		mux.HandleFunc("GET /login/oidc", s.handleLoginOIDC)
+		mux.HandleFunc("GET /oidc/callback", s.handleOIDCCallback)
+		mux.HandleFunc("POST /settings/sso/link", s.requireUser(s.handleSSOLink))
+		mux.HandleFunc("POST /settings/sso/unlink", s.requireUser(s.handleSSOUnlink))
+	}
 
 	// Unauthenticated by necessity: somebody redeeming a setup link cannot sign in
 	// yet, which is the whole reason they were sent one. The token in the query

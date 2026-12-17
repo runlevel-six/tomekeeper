@@ -21,6 +21,7 @@ import (
 	"github.com/runlevel-six/tomekeeper/internal/httpclient"
 	"github.com/runlevel-six/tomekeeper/internal/logging"
 	"github.com/runlevel-six/tomekeeper/internal/metrics"
+	"github.com/runlevel-six/tomekeeper/internal/oidclogin"
 	"github.com/runlevel-six/tomekeeper/internal/server"
 	"github.com/runlevel-six/tomekeeper/internal/session"
 	"github.com/runlevel-six/tomekeeper/internal/store"
@@ -50,7 +51,7 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	defer pool.Close()
 
-	sessions, assetURLs, err := newCredentials(cfg, log)
+	sessions, assetURLs, sso, err := newCredentials(cfg, log)
 	if err != nil {
 		log.Error("cannot set up sessions", "error", err)
 		return exitFailure
@@ -59,7 +60,7 @@ func serve(args []string, stderr io.Writer) int {
 	// Readiness consults the database; liveness deliberately does not. A
 	// Postgres restart should take this instance out of the load balancer, not
 	// get every replica killed and restarted. See docs/reference/cli.md.
-	deps := server.Deps{Store: store.New(pool), Sessions: sessions, AssetURLs: assetURLs}
+	deps := server.Deps{Store: store.New(pool), Sessions: sessions, AssetURLs: assetURLs, OIDC: sso}
 
 	// Insert-only, and the distinction is the whole point: the web interface queues
 	// re-extraction when somebody presses reprocess on a domain rule, and processes
@@ -189,14 +190,19 @@ func startMetrics(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, l
 // in any Fever client's cache — so it says so loudly and names the setting that fixes
 // it. Anything long-lived wants a configured key.
 //
-// Two keys, not one: the session cipher and the URL signer each derive their own from
-// this secret with a different HKDF label, so neither can be used to forge the other.
-func newCredentials(cfg *config.Config, log *slog.Logger) (*session.Cookie, *asseturl.Signer, error) {
+// Separate keys, not one: the session cipher, the URL signer and the single sign-on
+// flow cookie each derive their own from this secret with a different HKDF label, so
+// none can be used to forge another.
+//
+// The single sign-on client is nil when TOME_OIDC_* is unset. Building it makes no
+// network request: discovery happens when somebody first presses the button, so a
+// provider that is down cannot stop this process from starting.
+func newCredentials(cfg *config.Config, log *slog.Logger) (*session.Cookie, *asseturl.Signer, *oidclogin.Client, error) {
 	secret := []byte(cfg.SessionKey)
 	if len(secret) == 0 {
 		generated, err := session.GenerateKey()
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		secret = generated
 		log.Warn("no session key configured, so one was generated for this process; "+
@@ -215,14 +221,31 @@ func newCredentials(cfg *config.Config, log *slog.Logger) (*session.Cookie, *ass
 
 	sessions, err := session.NewCookie(secret, session.DefaultTTL, cfg.CookieSecure)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	signer, err := asseturl.NewSigner(secret, asseturl.DefaultTTL)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return sessions, signer, nil
+
+	if !cfg.OIDC.Enabled() {
+		return sessions, signer, nil, nil
+	}
+	sso, err := oidclogin.New(oidclogin.Config{
+		Issuer:       cfg.OIDC.Issuer,
+		ClientID:     cfg.OIDC.ClientID,
+		ClientSecret: cfg.OIDC.ClientSecret,
+		RedirectURL:  cfg.OIDC.RedirectURL,
+		SessionKey:   secret,
+		Secure:       cfg.CookieSecure,
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	log.Info("single sign-on is configured; the provider is contacted when it is first used",
+		"issuer", cfg.OIDC.Issuer)
+	return sessions, signer, sso, nil
 }
 
 // migrate applies the schema and seeds the single v1 user.

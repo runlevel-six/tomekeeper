@@ -37,5 +37,11 @@
       <button type="submit">Sign in</button>
     </form>
   {{end}}
+
+  {{if .SSOLabel}}
+    <form method="get" action="/login/oidc" class="sso">
+      <button type="submit">{{.SSOLabel}}</button>
+    </form>
+  {{end}}
 </div>
 {{end}}

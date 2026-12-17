@@ -269,6 +269,33 @@
     </form>
   </section>
 
+  {{with .SSO}}
+  <section class="sso">
+    <h2>Single sign-on</h2>
+    {{if .Notice}}<p class="import-result ok"><span>{{.Notice}}</span></p>{{end}}
+    {{if .Problem}}<p class="import-result bad">{{.Problem}}</p>{{end}}
+    {{if .Linked}}
+      <p class="note">
+        This account is linked to your identity at the single sign-on provider
+        (subject <code>{{.Subject}}</code>), so &ldquo;{{.Label}}&rdquo; on the
+        sign-in page signs you in here. Your password still works too.
+      </p>
+      <form method="post" action="/settings/sso/unlink">
+        <button type="submit">Unlink single sign-on</button>
+      </form>
+    {{else}}
+      <p class="note">
+        Not linked. Linking sends you to the provider to sign in there, then back
+        here; afterwards &ldquo;{{.Label}}&rdquo; on the sign-in page signs you in to
+        this account, with everything in it. Your password keeps working.
+      </p>
+      <form method="post" action="/settings/sso/link">
+        <button type="submit">Link single sign-on</button>
+      </form>
+    {{end}}
+  </section>
+  {{end}}
+
   <section class="leaving">
     <h2>Leaving</h2>
     {{if .ConfirmLeave}}
