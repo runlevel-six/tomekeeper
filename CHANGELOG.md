@@ -36,8 +36,10 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
-**Adds migration 00027**, so the release carrying this is a minor one: run the
-migration Job, then apply. The migration creates one empty table, `user_identities`.
+## [v1.6.0] — 2026-12-17
+
+**Adds migration 00027**, so this is a minor release: run the migration Job, then
+apply. No extractor change. The migration creates one empty table, `user_identities`.
 
 ### Added
 
@@ -1539,7 +1541,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.0...HEAD
+[v1.6.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...v1.6.0
 [v1.5.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.4.0...v1.5.0
 [v1.4.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.3...v1.4.0
 [v1.3.3]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.2...v1.3.3
