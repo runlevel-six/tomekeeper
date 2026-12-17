@@ -205,7 +205,10 @@ jobs:
 
       - uses: golangci/golangci-lint-action@v8
         with:
-          version: latest
+          # Pinned, not `latest`: v2.16.0 (2026-12) added gosec G602/G302
+          # findings on code already on master, failing every change at once.
+          # Bump it on purpose, with the findings fixed in the same change.
+          version: v2.15.0
 
       # Release pins: every manifest naming one version, that version being a
       # release rather than a moving tag, the changelog agreeing with it, and a
