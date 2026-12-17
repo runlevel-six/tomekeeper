@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -117,7 +118,7 @@ func (s *Server) render(w http.ResponseWriter, status int, page string, data any
 	// would put the reading experience back on somebody else's uptime.
 	w.Header().Set("Content-Security-Policy",
 		"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "+
-			"font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action 'self'; "+
+			"font-src 'self'; connect-src 'self'; manifest-src 'self'; form-action "+s.formAction()+"; "+
 			"base-uri 'none'; frame-ancestors 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
@@ -366,4 +367,32 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.ui.static.ServeHTTP(w, r)
+}
+
+// formAction is the policy's form-action list: this origin, and with single
+// sign-on configured, the provider's too.
+//
+// Both ways into single sign-on are forms — "Sign in with …" (GET /login/oidc)
+// and Settings' "Link single sign-on" (POST /settings/sso/link) — and both answer
+// with a redirect to the provider. Browsers hold a form's redirects to
+// form-action as well as its action, so with 'self' alone they silently refuse to
+// follow it: the button seems to do nothing. The issuer's origin is where the
+// authorization endpoint lives for the providers the how-to names.
+func (s *Server) formAction() string {
+	if s.oidc == nil {
+		return "'self'"
+	}
+	if o := originOf(s.oidc.Issuer()); o != "" {
+		return "'self' " + o
+	}
+	return "'self'"
+}
+
+// originOf is scheme://host of an absolute URL, or "".
+func originOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
 }
