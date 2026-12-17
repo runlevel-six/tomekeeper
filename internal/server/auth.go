@@ -208,6 +208,20 @@ type loginPage struct {
 	// one stops template execution partway and serves a truncated page with a 200
 	// already written.
 	IsAdmin bool
+
+	// SSOLabel is the single sign-on button's text, and empty when single
+	// sign-on is not configured, which leaves the button off. Not read by
+	// base.html; filled in by loginPage so no render can forget it.
+	SSOLabel string
+}
+
+// loginPage completes the sign-in page's data with what every render of it
+// shares.
+func (s *Server) loginPage(p loginPage) loginPage {
+	if s.oidc != nil {
+		p.SSOLabel = s.cfg.OIDC.Label
+	}
+	return p
 }
 
 func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
@@ -239,12 +253,12 @@ func (s *Server) handleLoginForm(w http.ResponseWriter, r *http.Request) {
 		configured = true
 	}
 
-	s.render(w, http.StatusOK, "login", loginPage{NoPassword: !configured})
+	s.render(w, http.StatusOK, "login", s.loginPage(loginPage{NoPassword: !configured}))
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
-		s.render(w, http.StatusBadRequest, "login", loginPage{Error: "That form could not be read."})
+		s.render(w, http.StatusBadRequest, "login", s.loginPage(loginPage{Error: "That form could not be read."}))
 		return
 	}
 
@@ -253,27 +267,28 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// One message for every failure mode below. Which of "no such user", "no
 	// password set", or "wrong password" applies is diagnostic information for the
-	// operator's log, not for whoever is typing into the form.
-	const failed = "Those credentials were not accepted."
+	// operator's log, not for whoever is typing into the form. Single sign-on
+	// shares it, for the same reason.
+	const failed = signInFailed
 
 	account, err := s.store.System().Credentials(r.Context(), username)
 	hash := account.PasswordHash
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		s.log.Warn("sign-in attempt for an unknown user", "username", username)
-		s.render(w, http.StatusUnauthorized, "login", loginPage{Username: username, Error: failed})
+		s.render(w, http.StatusUnauthorized, "login", s.loginPage(loginPage{Username: username, Error: failed}))
 		return
 	case err != nil:
 		s.log.Error("reading credentials failed", "error", err)
 		s.render(w, http.StatusInternalServerError, "login",
-			loginPage{Username: username, Error: "Something went wrong. The log will say what."})
+			s.loginPage(loginPage{Username: username, Error: "Something went wrong. The log will say what."}))
 		return
 	case hash == "":
 		// Distinct log line, because the fix is an operator action and the
 		// symptom otherwise looks exactly like a forgotten password.
 		s.log.Warn("sign-in attempt but no password is set; run `tome migrate` with TOME_PASSWORD",
 			"username", username)
-		s.render(w, http.StatusUnauthorized, "login", loginPage{Username: username, NoPassword: true})
+		s.render(w, http.StatusUnauthorized, "login", s.loginPage(loginPage{Username: username, NoPassword: true}))
 		return
 	}
 
@@ -284,12 +299,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		// the users table".
 		s.log.Error("the stored password hash could not be read", "username", username, "error", err)
 		s.render(w, http.StatusInternalServerError, "login",
-			loginPage{Username: username, Error: "The stored password could not be read. The log will say what."})
+			s.loginPage(loginPage{Username: username, Error: "The stored password could not be read. The log will say what."}))
 		return
 	}
 	if !ok {
 		s.log.Warn("failed sign-in", "username", username)
-		s.render(w, http.StatusUnauthorized, "login", loginPage{Username: username, Error: failed})
+		s.render(w, http.StatusUnauthorized, "login", s.loginPage(loginPage{Username: username, Error: failed}))
 		return
 	}
 
@@ -298,7 +313,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err := s.sessions.Issue(w, session.Identity{UserID: account.ID, Epoch: account.SessionEpoch}); err != nil {
 		s.log.Error("issuing a session failed", "error", err)
 		s.render(w, http.StatusInternalServerError, "login",
-			loginPage{Username: username, Error: "Signing in failed. The log will say what."})
+			s.loginPage(loginPage{Username: username, Error: "Signing in failed. The log will say what."}))
 		return
 	}
 

@@ -83,6 +83,28 @@ Redemption is one transaction: the row is claimed by an `UPDATE` that only match
 an unused, unexpired link, and the password is written only if that matched. Two
 people racing one link therefore produce one password change and one refusal.
 
+### `user_identities`
+
+External identities linked to an account, for signing in with OpenID Connect
+(migration 00027). An identity is the pair `(issuer, subject)` and nothing else:
+an email address or `preferred_username` can be changed or chosen by whoever
+signs in at the provider, so neither is stored or matched on. Linking an account
+adds a row here and changes nothing in `users`, so the account keeps its id and
+everything keyed on it.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `bigserial` | Primary key. |
+| `user_id` | `bigint` | References `users`. Cascades on delete, so removing an account removes its identities. |
+| `issuer` | `text` | The ID token's `iss`, exactly as the provider states it. |
+| `subject` | `text` | The ID token's `sub`. Unique together with `issuer`, so a sign-in resolves to one account at most. |
+| `created_at` | `timestamptz` | When the link was made. |
+| `last_used_at` | `timestamptz` | When it last signed somebody in. Null until then. |
+
+`UNIQUE (user_id, issuer)` keeps one identity per account per provider, so
+"this account's link" is a single thing to show in Settings and to remove.
+Provider tokens — access, refresh, ID — are never stored anywhere.
+
 ### `feeds`
 
 A user's subscriptions, and everything the poller needs to know about each.
@@ -436,7 +458,9 @@ users ──┬──< feeds ──< feed_items >── articles ──< article
         ├──< article_state >────────────┘  ├──< article_assets >── assets
         ├──< tags ──< article_tags >───────┤
         ├──< highlights >──────────────────┤
-        └──< import_records >──────────────┘
+        ├──< import_records >──────────────┘
+        ├──< password_setup_links
+        └──< user_identities
 
 domain_rules (global, unattached)
 ```

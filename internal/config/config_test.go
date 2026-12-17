@@ -272,3 +272,81 @@ func TestAnUnparseableDatabaseURLNeitherEchoesNorMystifies(t *testing.T) {
 		t.Errorf("the error message contains the whole DSN:\n%s", msg)
 	}
 }
+
+func TestOIDCValidation(t *testing.T) {
+	full := map[string]string{
+		"TOME_OIDC_ISSUER":        "https://auth.example.com",
+		"TOME_OIDC_CLIENT_ID":     "tome",
+		"TOME_OIDC_CLIENT_SECRET": "hunter2-oidc",
+		"TOME_OIDC_REDIRECT_URL":  "https://tome.example.com/oidc/callback",
+	}
+	with := func(drop string, override map[string]string) map[string]string {
+		m := map[string]string{"TOME_DATABASE_URL": validDSN}
+		for k, v := range full {
+			if k != drop {
+				m[k] = v
+			}
+		}
+		for k, v := range override {
+			m[k] = v
+		}
+		return m
+	}
+	tests := []struct {
+		name    string
+		environ map[string]string
+		wantErr string
+	}{
+		{name: "none set", environ: map[string]string{"TOME_DATABASE_URL": validDSN}},
+		{name: "all set", environ: with("", nil)},
+		{name: "issuer missing", environ: with("TOME_OIDC_ISSUER", nil), wantErr: "TOME_OIDC_ISSUER must be set together"},
+		{name: "client id missing", environ: with("TOME_OIDC_CLIENT_ID", nil), wantErr: "TOME_OIDC_CLIENT_ID must be set together"},
+		{name: "secret missing", environ: with("TOME_OIDC_CLIENT_SECRET", nil), wantErr: "TOME_OIDC_CLIENT_SECRET must be set together"},
+		{name: "redirect missing", environ: with("TOME_OIDC_REDIRECT_URL", nil), wantErr: "TOME_OIDC_REDIRECT_URL must be set together"},
+		{name: "only issuer", environ: map[string]string{"TOME_DATABASE_URL": validDSN, "TOME_OIDC_ISSUER": "https://a.example"}, wantErr: "partly configured"},
+		{name: "only label is fine", environ: map[string]string{"TOME_DATABASE_URL": validDSN, "TOME_OIDC_LABEL": "SSO"}},
+		{name: "relative redirect", environ: with("", map[string]string{"TOME_OIDC_REDIRECT_URL": "/oidc/callback"}), wantErr: "TOME_OIDC_REDIRECT_URL \"/oidc/callback\" must be an absolute"},
+		{name: "schemeless redirect", environ: with("", map[string]string{"TOME_OIDC_REDIRECT_URL": "tome.example.com/oidc/callback"}), wantErr: "must be an absolute"},
+		{name: "relative issuer", environ: with("", map[string]string{"TOME_OIDC_ISSUER": "auth.example.com"}), wantErr: "TOME_OIDC_ISSUER"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := config.Load(env(tt.environ))
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatalf("Load() = %v, want no error", err)
+				}
+				if got := cfg.OIDC.Enabled(); got != (tt.environ["TOME_OIDC_ISSUER"] != "") {
+					t.Errorf("Enabled() = %v", got)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Load() = %v, want an error containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestOIDCDefaultsAndSecretNotLogged(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{
+		"TOME_DATABASE_URL":       validDSN,
+		"TOME_OIDC_ISSUER":        "https://auth.example.com",
+		"TOME_OIDC_CLIENT_ID":     "tome",
+		"TOME_OIDC_CLIENT_SECRET": "very-secret-oidc-value",
+		"TOME_OIDC_REDIRECT_URL":  "https://tome.example.com/oidc/callback",
+	}))
+	if err != nil {
+		t.Fatalf("Load() = %v", err)
+	}
+	if got, want := cfg.OIDC.Label, "Sign in with single sign-on"; got != want {
+		t.Errorf("Label = %q, want %q", got, want)
+	}
+	out := renderLogValue(cfg)
+	if strings.Contains(out, "very-secret-oidc-value") {
+		t.Errorf("LogValue() leaks the OIDC client secret: %s", out)
+	}
+	if !strings.Contains(out, "auth.example.com") {
+		t.Errorf("LogValue() should name the issuer: %s", out)
+	}
+}

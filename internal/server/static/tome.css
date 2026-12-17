@@ -347,6 +347,8 @@ a:focus-visible {
 }
 
 .signin button { width: 100%; margin-top: 1.4rem; }
+/* Single sign-on sits under the password form as a second, equal way in. */
+.signin .sso button { margin-top: 0.75rem; }
 
 .error {
   margin: 0 0 1rem;

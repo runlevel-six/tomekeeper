@@ -10,7 +10,7 @@ worse than the risk of the dependency.*
 
 ## Go module dependencies
 
-Seventeen libraries across nineteen modules — River publishes its driver and type
+Nineteen libraries across twenty-one modules — River publishes its driver and type
 packages separately. Each is here because the standard library cannot do the job
 and doing it by hand would be worse than the risk of the dependency.
 
@@ -37,6 +37,8 @@ is the authority; if it disagrees with this table, the table is wrong.
 | `golang.org/x/crypto/argon2` | Password hashing (argon2id). The standard library has no memory-hard KDF, and this is the reference implementation for the algorithm current guidance recommends. Only the KDF is taken from it: the PHC string encoding, parameter parsing, and constant-time comparison are written here, so the encoding is inspectable and no dependency owns the on-disk format of a credential. |
 | `github.com/chromedp/chromedp` | Driving a headless browser over the DevTools protocol, for the domains that build their article in JavaScript. With `chromedp/cdproto` for the protocol types. This speaks to a browser it does not start or ship: Chrome stays in its own deployment, because bundling it would end the single static binary — 34MB of distroless-static against a 300MB+ base. Writing CDP by hand means a websocket protocol, a request/response correlator, and a target lifecycle, all to reach the same place. |
 | `golang.org/x/sync/singleflight` | Collapsing concurrent fetches of the same image URL across articles. The database lookup that dedupes fetches is a check-then-act, so without this the origin serves one request per worker slot for a picture shared between articles. Already in the tree as a transitive dependency, and a hand-rolled map of in-flight keys is the kind of thing that looks right and leaks a goroutine on the error path. |
+| `github.com/coreos/go-oidc/v3` | OpenID Connect discovery and ID token verification, for single sign-on. Verifying an ID token means fetching and caching a provider's JWKS, rotating keys when a `kid` is unknown, checking a JWS signature under whichever algorithm the provider chose, and then `iss`, `aud` and `exp` — every one of them a place where a hand-written check that looks right admits a forged token. This is the library the Go ecosystem and most providers' own examples use; it brings `go-jose` for the JOSE primitives. Only reached when `TOME_OIDC_*` is configured. |
+| `golang.org/x/oauth2` | The authorization-code exchange and PKCE (`S256`) for single sign-on, and the endpoint type `go-oidc` speaks. Already in the tree as a transitive dependency; the token request itself is small, but client authentication styles and error responses are the kind of detail this already gets right. |
 
 Still done with the standard library, deliberately:
 

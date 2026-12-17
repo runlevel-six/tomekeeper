@@ -54,6 +54,9 @@ type settingsPage struct {
 	// is no JavaScript dialog available, and this is an action whose effect is
 	// mostly on devices the reader is not looking at.
 	ConfirmSignOut bool
+
+	// SSO is the single sign-on section, nil when it is not configured.
+	SSO *ssoStatus
 }
 
 // handleSaveRetention stores how long this reader keeps what they have read.
@@ -197,6 +200,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 
 		ConfirmSignOut: r.URL.Query().Get("signout") == "all",
 		ConfirmLeave:   r.URL.Query().Get("leave") == "yes",
+		SSO:            s.ssoStatusFor(r),
 	}
 	page.Palette, page.Mode = store.SplitTheme(page.Theme)
 

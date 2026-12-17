@@ -86,6 +86,10 @@ type Config struct {
 	// migration step and not to the long-running process.
 	Password string
 
+	// OIDC configures signing in with an OpenID Connect provider. The zero value
+	// means it is not configured, and the sign-in page is exactly what it was.
+	OIDC OIDC
+
 	// ContactURL is embedded in the outbound User-Agent so that an operator
 	// who wants this archiver to stop can find out who to ask. Optional, but
 	// strongly encouraged before pointing it at anyone else's server.
@@ -451,6 +455,18 @@ func Load(lookup LookupFunc) (*Config, error) {
 			"%sBLOB_ROOT %q must be an absolute path", Prefix, cfg.BlobRoot))
 	}
 
+	// TOME_OIDC_* — single sign-on. All four required settings or none: a partial
+	// set is almost always a typo, and silently leaving the button off would turn
+	// it into a mystery rather than a startup error.
+	cfg.OIDC = OIDC{
+		Issuer:       get("OIDC_ISSUER", ""),
+		ClientID:     get("OIDC_CLIENT_ID", ""),
+		ClientSecret: get("OIDC_CLIENT_SECRET", ""),
+		RedirectURL:  get("OIDC_REDIRECT_URL", ""),
+		Label:        get("OIDC_LABEL", defaultOIDCLabel),
+	}
+	problems = append(problems, cfg.OIDC.validate()...)
+
 	if len(problems) > 0 {
 		return nil, &Error{Problems: problems}
 	}
@@ -525,7 +541,73 @@ func (c *Config) LogValue() slog.Value {
 		slog.Int("render_concurrency", c.RenderConcurrency),
 		slog.String("blob_root", c.BlobRoot),
 		slog.Duration("retain_after_read", c.RetainAfterRead),
+		// The OIDC client credential is deliberately absent, like Password.
+		slog.String("oidc_issuer", c.OIDC.Issuer),
+		slog.String("oidc_client_id", c.OIDC.ClientID),
+		slog.String("oidc_redirect_url", c.OIDC.RedirectURL),
+		slog.Bool("oidc_enabled", c.OIDC.Enabled()),
 	)
+}
+
+// defaultOIDCLabel is the sign-in button's text when TOME_OIDC_LABEL is unset.
+const defaultOIDCLabel = "Sign in with single sign-on"
+
+// OIDC is the OpenID Connect client configuration.
+type OIDC struct {
+	// Issuer is the provider's issuer URL, used for discovery and checked
+	// against the iss claim of every ID token.
+	Issuer string
+
+	// ClientID and ClientSecret are this service's registration with the
+	// provider. ClientSecret is absent from LogValue, like Password.
+	ClientID     string
+	ClientSecret string
+
+	// RedirectURL is the absolute URL of /oidc/callback as the browser sees it.
+	RedirectURL string
+
+	// Label is the text of the sign-in button.
+	Label string
+}
+
+// Enabled reports whether single sign-on is configured.
+func (o OIDC) Enabled() bool { return o.Issuer != "" }
+
+// validate reports a partial set of the four required settings, and a
+// redirect URL a provider could not compare exactly.
+func (o OIDC) validate() []error {
+	set := map[string]bool{
+		"OIDC_ISSUER":        o.Issuer != "",
+		"OIDC_CLIENT_ID":     o.ClientID != "",
+		"OIDC_CLIENT_SECRET": o.ClientSecret != "",
+		"OIDC_REDIRECT_URL":  o.RedirectURL != "",
+	}
+	var missing []string
+	for _, name := range []string{"OIDC_ISSUER", "OIDC_CLIENT_ID", "OIDC_CLIENT_SECRET", "OIDC_REDIRECT_URL"} {
+		if !set[name] {
+			missing = append(missing, Prefix+name)
+		}
+	}
+	if len(missing) == 4 {
+		return nil
+	}
+	var problems []error
+	if len(missing) > 0 {
+		problems = append(problems, fmt.Errorf(
+			"single sign-on is partly configured: %s must be set together with the other TOME_OIDC_ settings, or none of them",
+			strings.Join(missing, ", ")))
+	}
+	for name, raw := range map[string]string{"OIDC_ISSUER": o.Issuer, "OIDC_REDIRECT_URL": o.RedirectURL} {
+		if raw == "" {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err != nil || !u.IsAbs() || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			problems = append(problems, fmt.Errorf(
+				"%s%s %q must be an absolute http or https URL", Prefix, name, raw))
+		}
+	}
+	return problems
 }
 
 var _ error = (*Error)(nil)

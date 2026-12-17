@@ -37,6 +37,7 @@ var dumpOrder = []string{
 	"highlights",
 	"import_records",
 	"password_setup_links",
+	"user_identities",
 }
 
 // skipTables are the tables a backup deliberately leaves out, each for a stated

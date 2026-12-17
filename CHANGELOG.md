@@ -34,6 +34,32 @@ An **extraction version bump** is called out under its own heading whenever it
 happens, because it is the one change that wants a follow-up command
 (`tome reextract`) to reach articles already in the archive.
 
+## [Unreleased]
+
+**Adds migration 00027**, so the release carrying this is a minor one: run the
+migration Job, then apply. The migration creates one empty table, `user_identities`.
+
+### Added
+
+- **Sign in with OpenID Connect**, alongside the password. Set `TOME_OIDC_ISSUER`,
+  `TOME_OIDC_CLIENT_ID`, `TOME_OIDC_CLIENT_SECRET` and `TOME_OIDC_REDIRECT_URL`
+  (all four or none; `TOME_OIDC_LABEL` names the button) and the sign-in page offers
+  single sign-on with Authelia, Authentik, Keycloak or any other provider.
+  Authorization code flow with PKCE (`S256`), scope `openid` only.
+- **Linking an existing account in place**, from **Settings → Single sign-on** or
+  with `tome user link <name> --issuer <iss> --subject <sub>`. The account keeps
+  its id and everything in it. Identities are matched by `(issuer, subject)` only —
+  never by email or username — and an identity linked to no account is refused with
+  the same message as a wrong password; no account is ever created by signing in.
+  `tome user unlink <name>` and **Unlink** in Settings remove the link, and
+  `tome user list` shows it.
+- A provider that cannot be reached never stops `tome serve` from starting or
+  blocks password sign-in: it is contacted when somebody first presses the button,
+  and retried after a failure.
+
+See [Sign in with single sign-on](docs/how-to/sign-in-with-single-sign-on.md).
+With no `TOME_OIDC_*` set, nothing changes.
+
 ## [v1.5.0] — 2026-11-28
 
 **Adds migration 00026**, so this is a minor release: run the migration Job, then

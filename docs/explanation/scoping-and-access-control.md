@@ -171,13 +171,36 @@ looked like coverage while providing none — see the warning above.
 
 ## What is deliberately not built
 
-No signup, no invite flow, no password reset, no admin interface, no roles. There
-is one user, created from configuration.
+This section used to say there was one user and no roles. That stopped being
+true, and the way it stopped is the argument for the discipline above: the
+pieces arrived as interface and authentication work against a data layer that
+was already scoped correctly, not as a rewrite.
 
-If the discipline above has been kept, adding those is a weekend of interface and
-authentication work against a data layer that is already correct. If it has not
-been kept, it is a rewrite — which is why this is written down as a principle
-rather than scheduled as a task.
+What exists now:
+
+- **Multiple accounts and two roles**, administrator and reader. Administrators
+  manage accounts on the **Accounts** page (`/users`) and with `tome user`;
+  readers see only their own subscriptions, tags and reading state.
+- **Single-use setup links** for setting a password without an administrator
+  learning it. The same mechanism is the password reset: an administrator issues
+  a link, and the reader chooses a new password.
+- **Session revocation** by epoch: changing a password or signing out everywhere
+  ends every outstanding session for that account.
+- **Single sign-on** with an OpenID Connect provider, as a second way into an
+  existing account. Identities are linked by `(issuer, subject)` from Settings
+  or with `tome user link`; see
+  [Sign in with single sign-on](../how-to/sign-in-with-single-sign-on.md).
+
+What is still deliberately not built:
+
+- **No self-service signup.** Every account is created by an administrator.
+  Single sign-on never creates one either: an identity linked to no account is
+  refused like a wrong password.
+- **No matching by email or username.** An identity is its issuer and subject,
+  nothing else.
+- **No mail.** Setup links are handed over out of band.
+- **No sharing between readers.** Articles are shared storage, but what a reader
+  subscribes to, tags and reads is theirs alone.
 
 ## See also
 

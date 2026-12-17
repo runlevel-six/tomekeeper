@@ -38,6 +38,8 @@ func user(args []string, stdout, stderr io.Writer) int {
 		return userPasswd(args[1:], stdout, stderr)
 	case "link":
 		return userLink(args[1:], stdout, stderr)
+	case "unlink":
+		return userUnlink(args[1:], stdout, stderr)
 	case "rm", "remove", "delete":
 		return userRemove(args[1:], stdout, stderr)
 	default:
@@ -54,11 +56,20 @@ Actions:
   list                     List every account
   add <name> [--admin]     Create an account with no password
   link <name>              Issue a single-use link for setting a password
+  link <name> --issuer <iss> --subject <sub>
+                           Link a single sign-on identity to the account
+  unlink <name>            Remove every single sign-on identity from the account
   passwd <name>            Set a password directly, read from standard input
   rm <name>                Delete an account, keeping the archive
 
 Flags for add:
   --admin                  Make this account an administrator
+
+Flags for link:
+  --base-url <url>         Print the setup link as a complete URL
+  --issuer <iss>           With --subject, link the OpenID Connect identity
+  --subject <sub>          (iss, sub) instead of issuing a setup link. Both are
+                           matched exactly, as the ID token states them.
 
 Flags for passwd:
   --password <text>        Take the password from the flag rather than from
@@ -94,7 +105,17 @@ func userList(args []string, stdout, stderr io.Writer) int {
 		}
 
 		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
-		fmt.Fprintln(tw, "NAME\tROLE\tPASSWORD\tFEEDS\tLINK")
+		identities, err := s.System().Identities(ctx, 0)
+		if err != nil {
+			fmt.Fprintf(stderr, "tome user: %v\n", err)
+			return exitFailure
+		}
+		linked := map[store.UserID][]string{}
+		for _, i := range identities {
+			linked[i.UserID] = append(linked[i.UserID], i.Issuer+" "+i.Subject)
+		}
+
+		fmt.Fprintln(tw, "NAME\tROLE\tPASSWORD\tFEEDS\tLINK\tSSO")
 		for _, a := range accounts {
 			password := "set"
 			if !a.HasPassword {
@@ -104,7 +125,11 @@ func userList(args []string, stdout, stderr io.Writer) int {
 			if a.PendingLink != nil {
 				link = "expires " + a.PendingLink.Local().Format(time.RFC3339)
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", a.Username, a.Role, password, a.Feeds, link)
+			sso := "-"
+			if ids := linked[a.ID]; len(ids) > 0 {
+				sso = strings.Join(ids, ", ")
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", a.Username, a.Role, password, a.Feeds, link, sso)
 		}
 		return flushTable(tw, stderr)
 	})
@@ -145,9 +170,18 @@ func userLink(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("user link", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	base := fs.String("base-url", "", "the archive's public URL, for printing a complete link")
+	issuer := fs.String("issuer", "", "link this OpenID Connect issuer's identity, with --subject")
+	subject := fs.String("subject", "", "the identity's subject at --issuer")
 	name, ok := parsePositional(fs, args, "username", stderr)
 	if !ok {
 		return exitUsage
+	}
+	if *issuer != "" || *subject != "" {
+		if *issuer == "" || *subject == "" {
+			fmt.Fprintln(stderr, "tome user link: --issuer and --subject are given together")
+			return exitUsage
+		}
+		return userLinkIdentity(name, *issuer, *subject, stdout, stderr)
 	}
 
 	return withStore(stderr, func(s *store.Store) int {
@@ -172,6 +206,55 @@ func userLink(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, path)
 		fmt.Fprintf(stderr, "usable once, until %s\n", link.ExpiresAt.Local().Format(time.RFC3339))
 		fmt.Fprintln(stderr, "any earlier link for this account has stopped working")
+		return exitOK
+	})
+}
+
+// userLinkIdentity attaches an (issuer, subject) pair to an account, which is how
+// an operator links somebody who cannot reach Settings — or links in bulk.
+func userLinkIdentity(name, issuer, subject string, stdout, stderr io.Writer) int {
+	return withStore(stderr, func(s *store.Store) int {
+		ctx, stop := signalContext()
+		defer stop()
+
+		id, err := s.System().LookupUser(ctx, name)
+		if err != nil {
+			return noSuchUser(stderr, "user link", name, err)
+		}
+		if err := s.System().LinkIdentity(ctx, id, issuer, subject); err != nil {
+			fmt.Fprintf(stderr, "tome user link: %v\n", err)
+			return exitFailure
+		}
+		fmt.Fprintf(stdout, "linked %q to subject %q at %s\n", name, subject, issuer)
+		return exitOK
+	})
+}
+
+func userUnlink(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 {
+		fmt.Fprintln(stderr, "tome user unlink: exactly one username is required")
+		return exitUsage
+	}
+	name := args[0]
+
+	return withStore(stderr, func(s *store.Store) int {
+		ctx, stop := signalContext()
+		defer stop()
+
+		id, err := s.System().LookupUser(ctx, name)
+		if err != nil {
+			return noSuchUser(stderr, "user unlink", name, err)
+		}
+		n, err := s.System().UnlinkIdentity(ctx, id, "")
+		if err != nil {
+			fmt.Fprintf(stderr, "tome user unlink: %v\n", err)
+			return exitFailure
+		}
+		if n == 0 {
+			fmt.Fprintf(stdout, "%q had no single sign-on identity linked\n", name)
+			return exitOK
+		}
+		fmt.Fprintf(stdout, "unlinked %d single sign-on identity from %q; their password still works\n", n, name)
 		return exitOK
 	})
 }
