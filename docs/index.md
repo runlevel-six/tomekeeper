@@ -64,6 +64,8 @@ doing.
 - [Install on Kubernetes](how-to/install-kubernetes.md) — the manifests in
   `deploy/`, and the handful of things that will confuse you once
 - [Reprocess the archive](how-to/reprocess-the-archive.md)
+- [Sign in with single sign-on](how-to/sign-in-with-single-sign-on.md) — an
+  OpenID Connect provider as a second way into an existing account
 - [Troubleshoot a failing feed](how-to/troubleshoot-a-failing-feed.md)
 
 ### Reference — information

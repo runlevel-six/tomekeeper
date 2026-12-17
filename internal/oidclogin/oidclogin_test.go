@@ -47,7 +47,7 @@ func start(t *testing.T, c *oidclogin.Client, flow oidclogin.Flow) (*http.Cookie
 // finish presents callbackURL with cookie (if any) and checks the cookie is cleared.
 func finish(t *testing.T, c *oidclogin.Client, callbackURL string, cookie *http.Cookie) (oidclogin.Result, error) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, callbackURL, nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, callbackURL, nil)
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
@@ -92,7 +92,7 @@ func TestASuccessfulFlowYieldsIssuerAndSubject(t *testing.T) {
 	}
 }
 
-func TestTheFlowCookieHonoursCookieSecure(t *testing.T) {
+func TestTheFlowCookieHonorsCookieSecure(t *testing.T) {
 	p := oidctest.New(t)
 	cookie, _ := start(t, newClient(t, p, false), oidclogin.Flow{Intent: oidclogin.IntentLogin})
 	if cookie.Secure {

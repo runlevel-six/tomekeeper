@@ -452,6 +452,8 @@ Manages accounts.
 tome user list
 tome user add <name> [--admin]
 tome user link <name> [--base-url <url>]
+tome user link <name> --issuer <iss> --subject <sub>
+tome user unlink <name>
 tome user passwd <name> [--password <text>]
 tome user rm <name>
 ```
@@ -483,6 +485,26 @@ $ tome user link jane --base-url https://tomekeeper.example
 https://tomekeeper.example/set-password?token=...
 usable once, until 2026-08-29T12:00:00-05:00
 ```
+
+#### Single sign-on identities
+
+With `--issuer` and `--subject`, `tome user link` links an OpenID Connect
+identity to the account instead of issuing a setup link. Both are matched
+exactly, as the provider's ID token states them — `iss` and `sub` — and nothing
+else about the identity is ever used. It refuses an identity already linked to a
+different account, and a second identity from the same issuer on one account.
+`tome user unlink <name>` removes every identity linked to the account; its
+password keeps working. `tome user list` shows linked identities in its `SSO`
+column, as `issuer subject`.
+
+```
+$ tome user link jane --issuer https://auth.example.com --subject 4f1c...
+linked "jane" to subject "4f1c..." at https://auth.example.com
+```
+
+Reaching Settings and pressing **Link single sign-on** does the same thing
+without anybody having to find the subject. See
+[Sign in with single sign-on](../how-to/sign-in-with-single-sign-on.md).
 
 `tome user rm` removes the account, its subscriptions, tags, highlights and
 reading state. **Every article and image stays** — nothing an article is made of
@@ -828,7 +850,9 @@ returns `405`. Both set `Cache-Control: no-store` and return
 ## Web interface
 
 Served by `tome serve`. Every route requires a session except `/login`, `/static/`,
-`/set-password`, and two documented exceptions: `/fever/`, which carries its own
+`/set-password`, the single sign-on routes `/login/oidc` and `/oidc/callback`
+(which exist only when `TOME_OIDC_*` is configured, and are a `404` otherwise),
+and two documented exceptions: `/fever/`, which carries its own
 credential, and `/assets/`, which additionally accepts a signature this service
 issued. Both are described under [Fever API](#fever-api) below.
 
@@ -843,6 +867,10 @@ is there — the same reasoning that makes another reader's article not-found.
 
 | Route | Page |
 |---|---|
+| `GET /login/oidc` | Starts single sign-on: sets the short-lived `tome_oidc` flow cookie and redirects to the provider. Only when configured. |
+| `GET /oidc/callback` | Where the provider sends the browser back. Signs in as the linked account, or finishes linking. Clears the flow cookie whatever happens. Only when configured. |
+| `POST /settings/sso/link` | Starts linking the signed-in account to a provider identity. Only when configured. |
+| `POST /settings/sso/unlink` | Removes the signed-in account's link. Only when configured. |
 | `GET /` | Unread stream. `?category=` narrows it to one folder; present-but-empty selects the feeds with no category. |
 | `GET /all` | Everything in the archive. `?category=` redirects to that category's own view, which is the same list. |
 | `GET /starred` | Starred articles |

@@ -33,6 +33,11 @@ prevents the process from starting; it is never deferred to first use.
 | `TOME_IMAGE_CONCURRENCY` | int | `1` | no | How many images are transcoded at once. **The setting to change if the worker is being OOM-killed.** One transcode allocates a large contiguous WASM arena — the AVIF encoder instantiates a module per call, so the cost is the call rather than the pixels, and a 3 megapixel photograph costs about as much as a 27 megapixel one. Measured high-water marks over repeated transcodes: 519MB at 1, 792MB at 2, 1100MB at 2 without the explicit release. Raise it only alongside the container's memory limit. |
 | `TOME_RENDER_BROWSER_URL` | URL | — | no | CDP endpoint of a headless browser, used **only** for domains a domain rule flags `requires_js`. Empty disables rendering, which is the ordinary case: those articles stay pending rather than failing, so pointing this at a Service scaled to zero is a valid resting state. A host and port is enough — the browser's real websocket address carries a GUID that changes on every restart and is resolved at connect time. See [Enable headless rendering](../how-to/enable-headless-rendering.md). |
 | `TOME_RENDER_CONCURRENCY` | int | `1` | no | How many pages may be rendered at once, capped at 4. Its own setting rather than sharing `TOME_WORKER_CONCURRENCY` for the reason `TOME_IMAGE_CONCURRENCY` has one: the cost is per page — a browser tab holding a document and its scripts — not per byte. Raise the render pod's memory limit alongside it. |
+| `TOME_OIDC_ISSUER` | URL | — | no | Issuer URL of an OpenID Connect provider, for signing in with single sign-on. Must be an absolute `http` or `https` URL, and must match the `iss` claim the provider puts in its ID tokens exactly. The four `TOME_OIDC_*` settings without a default are set **together or not at all**; a partial set is a startup error. Unset, nothing changes: the sign-in page has no SSO button and its routes do not exist. See [Sign in with single sign-on](../how-to/sign-in-with-single-sign-on.md). |
+| `TOME_OIDC_CLIENT_ID` | string | — | with the issuer | The client id registered for this archive at the provider. Checked against the ID token's `aud`. |
+| `TOME_OIDC_CLIENT_SECRET` | string | — | with the issuer | The client's secret, sent with `client_secret_basic`. Never logged, like `TOME_PASSWORD`. |
+| `TOME_OIDC_REDIRECT_URL` | URL | — | with the issuer | The absolute URL of `/oidc/callback` as the browser sees it, for example `https://tome.example.com/oidc/callback`. Register exactly this at the provider. |
+| `TOME_OIDC_LABEL` | string | `Sign in with single sign-on` | no | Text of the sign-in button. |
 | `TOME_BLOB_ROOT` | path | `/var/lib/tomekeeper` | no | Filesystem root of the archive. Must be absolute — a relative path would resolve against whatever directory the process started in, and the archive would move between deployments. |
 
 ### Value handling
@@ -73,6 +78,12 @@ caller, however careless.
 `TOME_SESSION_KEY` is likewise absent from the log. The summary reports only
 whether one was configured, which is the operationally useful fact.
 
+`TOME_OIDC_CLIENT_SECRET` is absent from the log too. The summary names the
+issuer, client id and redirect URL, and whether single sign-on is enabled.
+The single sign-on flow cookie is sealed with a third key derived from
+`TOME_SESSION_KEY` under its own HKDF label, so rotating that secret also
+abandons any sign-in that is half-way through at the provider.
+
 Rotating it signs everybody out **and** invalidates the image URLs outstanding in any
 mobile client's cache. Those recover on their own — a client re-fetching a body gets
 freshly signed ones — but it is worth knowing before rotating the key to fix something
@@ -109,6 +120,7 @@ as a whole. Only some affect a given command's behavior:
 | `TOME_USERNAME` | — | — | creates the user | selects the user | — | — | — |
 | `TOME_PASSWORD` | — | — | sets the password | — | — | — | — |
 | `TOME_SESSION_KEY`, `TOME_COOKIE_SECURE` | yes | — | — | — | — | — | — |
+| `TOME_OIDC_*` | yes | — | — | — | — | — | — |
 | `TOME_METRICS_ADDR` | yes | yes | — | — | — | — | — |
 | `TOME_RETAIN_AFTER_READ` | — | yes | — | — | — | — | — |
 | `TOME_CONTACT_URL` | testing a feed | yes | — | — | — | — | — |

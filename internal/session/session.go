@@ -1,13 +1,16 @@
 // Package session issues and reads the credential that identifies a signed-in
 // user.
 //
-// There is exactly one implementation, a signed and encrypted cookie, chosen
-// because a single-user reader does not need revocation and a cookie needs no
-// table, no cleanup, and no query per request. The interface exists anyway:
-// revocation starts to matter the moment a second person has an account. Keeping
-// handlers behind Store means adding a database-backed implementation later is a
-// new type plus a migration, rather than an edit to every handler that currently
-// reads a cookie inline.
+// There is exactly one implementation, a signed and encrypted cookie: it needs no
+// table, no cleanup, and nothing per request beyond what the caller already does.
+// Revocation is needed — there are several accounts, and a password change or a
+// sign-out-everywhere must end existing sessions — and it is done without a
+// sessions table: each credential carries the user's session_epoch, and the
+// server's requireUser compares it with the current one on every request. This
+// package reports what was sealed and deliberately does not decide whether it is
+// still current. The Store interface keeps handlers away from the cookie, so a
+// database-backed implementation would still be a new type rather than an edit
+// to every handler.
 package session
 
 import (
