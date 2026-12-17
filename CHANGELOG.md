@@ -36,6 +36,19 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+## [v1.6.1] — 2026-12-17
+
+A patch: no migration, no extractor change. Change the tag and apply.
+
+### Fixed
+
+- **"Sign in with …" and "Link single sign-on" did nothing in the browser.** Both
+  are forms whose answer redirects to the provider, and the pages' Content Security
+  Policy allowed forms to go to this origin only (`form-action 'self'`). Browsers
+  hold a form's redirects to that too, so they silently stayed on the page. With
+  single sign-on configured, `form-action` now also allows the issuer's origin;
+  without it, the policy is unchanged.
+
 ## [v1.6.0] — 2026-12-17
 
 **Adds migration 00027**, so this is a minor release: run the migration Job, then
@@ -1541,7 +1554,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.1...HEAD
+[v1.6.1]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.0...v1.6.1
 [v1.6.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...v1.6.0
 [v1.5.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.4.0...v1.5.0
 [v1.4.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.3.3...v1.4.0

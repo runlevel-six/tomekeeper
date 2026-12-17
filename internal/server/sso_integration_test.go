@@ -3,6 +3,7 @@ package server_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -172,6 +173,9 @@ func TestNoOIDCConfigurationChangesNothing(t *testing.T) {
 	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "/login/oidc") {
 		t.Errorf("GET /login = %d, and shows an SSO button: %v", rec.Code, strings.Contains(rec.Body.String(), "/login/oidc"))
 	}
+	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self';") {
+		t.Errorf("without SSO, form-action should be this origin alone: %q", csp)
+	}
 	for _, path := range []string{"/login/oidc", "/oidc/callback?code=x&state=y"} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
@@ -222,6 +226,15 @@ func TestALinkedIdentitySignsInAsTheExistingAccount(t *testing.T) {
 	login := f.serve(t, http.MethodGet, "/login")
 	if !strings.Contains(login.Body.String(), "Sign in with Stub") {
 		t.Error("the sign-in page shows no SSO button")
+	}
+	// The button is a form whose answer redirects to the provider: the policy
+	// must let a form go there, or the browser silently stays put.
+	iss, err := url.Parse(f.provider.Issuer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if csp, want := login.Header().Get("Content-Security-Policy"), "form-action 'self' "+iss.Scheme+"://"+iss.Host+";"; !strings.Contains(csp, want) {
+		t.Errorf("Content-Security-Policy = %q, want it to contain %q", csp, want)
 	}
 
 	flow, authURL := f.begin(t, http.MethodGet, "/login/oidc")
