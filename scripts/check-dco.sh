@@ -91,6 +91,14 @@ for rev in $revs; do
   count=$((count + 1))
   subject=$(git log -1 --format='%s' "$rev")
   signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly,unfold)' "$rev")
+  if [ -z "$(printf '%s' "$signoffs" | tr -d '[:space:]')" ]; then
+    # Not only the last paragraph: GitHub's squash merge appends a
+    # "---------" line and Co-authored-by trailers after the description, so
+    # a maintainer's sign-off that ended the description is no longer git's
+    # trailer block. A whole "Signed-off-by: Name <email>" line anywhere counts,
+    # as it does for the usual DCO bots.
+    signoffs=$(git log -1 --format='%B' "$rev" | sed -n 's/^Signed-off-by: *\(.*[^ ] <[^<> ]*@[^<> ]*>\) *$/\1/p')
+  fi
 
   author=$(git log -1 --format='%ae' "$rev")
   assisted=$(git log -1 --format='%(trailers:key=Assisted-by,valueonly,unfold)' "$rev" | tr -d '[:space:]')
