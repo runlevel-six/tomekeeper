@@ -156,6 +156,22 @@ CI checks it too, over the commits a push or a pull request added — a hook onl
 helps whoever installed it. `task dco` runs the same check locally, and it will
 tell you how to add a trailer you forgot.
 
+### Commits written by an AI or a bot
+
+A sign-off is a person's statement, so an AI or a bot never makes one. Its
+commits carry `Assisted-by:` instead: those from Familiar's builder (authored by
+`familiar-builder-push[bot]`) and those an AI assistant makes through a person's
+account. In a pull request the check reports a commit by a bot, or with an
+`Assisted-by:` trailer, as awaiting the maintainer's sign-off rather than failing.
+
+The maintainer signs off by squash-merging. The squash message is the pull
+request's description, and AI-written pull requests end their descriptions with
+the maintainer's `Signed-off-by` line, so the one commit that lands on master
+carries it. Merging says the maintainer has reviewed the change and can certify
+it; if they cannot, they delete that line or do not merge. Pushes to master are
+checked as strictly as before, so AI-written commits never reach it without a
+person's sign-off.
+
 ## License
 
 By contributing, you agree your contributions are licensed under the GNU Affero
