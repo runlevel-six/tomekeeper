@@ -16,6 +16,16 @@
 # else's branch would otherwise demand a sign-off on their work from whoever
 # happened to merge it.
 #
+# **AI-written commits wait for the maintainer.** A sign-off is a person's
+# statement, so an AI or a bot never makes one. Its commits are authored by a
+# bot identity (Familiar's builder, any GitHub App) or carry an `Assisted-by:`
+# trailer (an AI working through a person's account). In a pull request
+# (GitHub's pull_request event, or DCO_PULL_REQUEST=1 locally) such a commit
+# without a sign-off is reported as awaiting the maintainer's, not as a
+# failure. Everywhere else — a push to master above all — every commit needs
+# one, so AI-written work reaches master only as a squash merge whose message
+# carries the maintainer's sign-off (the pull request's description ends with it).
+#
 # Usage:
 #   scripts/check-dco.sh                  # origin/master..HEAD
 #   scripts/check-dco.sh <base>..<head>   # an explicit range
@@ -67,14 +77,37 @@ fi
 
 missing=0
 mismatched=0
+awaiting=0
 count=0
+
+in_pr=0
+if [ "${GITHUB_EVENT_NAME:-}" = pull_request ] || [ "${DCO_PULL_REQUEST:-}" = 1 ]; then
+  in_pr=1
+fi
+# GitHub App and other bot identities: <id>+<name>[bot]@users.noreply.github.com.
+is_bot() { case "$1" in *'[bot]@users.noreply.github.com') return 0 ;; esac; return 1; }
 
 for rev in $revs; do
   count=$((count + 1))
   subject=$(git log -1 --format='%s' "$rev")
   signoffs=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly,unfold)' "$rev")
 
-  if [ -z "$(printf '%s' "$signoffs" | tr -d '[:space:]')" ]; then
+  author=$(git log -1 --format='%ae' "$rev")
+  assisted=$(git log -1 --format='%(trailers:key=Assisted-by,valueonly,unfold)' "$rev" | tr -d '[:space:]')
+  signed=$(printf '%s' "$signoffs" | tr -d '[:space:]')
+
+  if is_bot "$author" || [ -n "$assisted" ]; then
+    if is_bot "$author" && [ -n "$signed" ]; then
+      warn "$(git rev-parse --short "$rev") is a bot's commit with a Signed-off-by; a bot cannot certify the DCO: $subject"
+    fi
+    if [ "$in_pr" = 1 ] && [ -z "$signed" ]; then
+      printf 'note %s is AI-written: awaiting the maintainer'"'"'s sign-off at squash merge: %s\n' "$(git rev-parse --short "$rev")" "$subject"
+      awaiting=$((awaiting + 1))
+      continue
+    fi
+  fi
+
+  if [ -z "$signed" ]; then
     fail "$(git rev-parse --short "$rev") has no Signed-off-by: $subject"
     missing=$((missing + 1))
     continue
@@ -84,7 +117,6 @@ for rev in $revs; do
   # naming only somebody else is worth saying out loud — without failing on it,
   # because a second address for the same person is ordinary and a carried patch
   # legitimately keeps its original author.
-  author=$(git log -1 --format='%ae' "$rev")
   if ! printf '%s\n' "$signoffs" | grep -qiF "<$author>"; then
     warn "$(git rev-parse --short "$rev") is signed off, but not by its author ($author): $subject"
     mismatched=$((mismatched + 1))
@@ -106,11 +138,17 @@ if [ "$missing" -gt 0 ]; then
 
        `task hooks:install` adds the trailer from then on. See the DCO section of
        CONTRIBUTING.md for what it certifies.
+
+       AI-written commits (a bot author, or an Assisted-by trailer) never sign
+       off: they reach master only as a squash merge whose message carries the
+       maintainer's sign-off.
 EOT
   exit 1
 fi
 
-if [ "$mismatched" -gt 0 ]; then
+if [ "$awaiting" -gt 0 ]; then
+  pass "$((count - awaiting)) commit(s) signed off; $awaiting AI-written commit(s) await the maintainer's sign-off at squash merge"
+elif [ "$mismatched" -gt 0 ]; then
   pass "$count commit(s) signed off ($mismatched not by the commit author, see above)"
 else
   pass "$count commit(s) signed off"
