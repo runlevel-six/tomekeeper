@@ -43,7 +43,7 @@ What is there:
   bar, a way back from every article, previous/next, a reload control, and the
   unread count in the title and on the app icon — because a standalone window
   provides none of that. On a wider screen, a sidebar lists your categories and feeds
-  with what is unread in each.
+  with what is unread in each, and the list stays beside the article you are reading.
 - **Subscriptions.** Add a feed by pasting a site's address — it finds the feed the
   page advertises, tests it, and shows you what it carries before you subscribe.
   OPML import from the CLI or by upload. Feed health with the last error each feed

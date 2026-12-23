@@ -1,7 +1,41 @@
 {{define "title"}}{{if .Article.Title}}{{.Article.Title}}{{else}}Article{{end}} — Tomekeeper{{end}}
 
 {{define "content"}}
-<article class="reader">
+{{/*
+  An article opened from a list that can be read beside it gets a place for that list
+  too. Empty and hidden: the stylesheet makes room for it where there is some, and the
+  script asks for the list there and nowhere else.
+*/}}
+{{with .Split}}
+<div class="list-pane" id="list-pane" data-from="{{.From}}" data-path="{{.Path}}" hidden></div>
+{{end}}
+{{if .Split}}
+<div class="article-pane" id="article-pane">
+  {{template "article-pane-head" true}}
+  <div class="article-slot">
+{{template "reader" .}}
+  </div>
+</div>
+{{else}}
+{{template "reader" .}}
+{{end}}
+{{end}}
+
+{{/*
+  The article by itself, to go beside its list, and the controls of its row there:
+  opening the article marked it read, and the row says whether it is.
+*/}}
+{{define "article-pane"}}
+{{template "reader" .}}
+{{template "actions" (rowActions .)}}
+{{end}}
+
+{{/*
+  data-title is the document's title, for the script to use when it puts the article
+  on a page that is already open.
+*/}}
+{{define "reader"}}
+<article class="reader" data-article="{{.Article.ID}}" data-title="{{template "title" .}}">
   {{template "reader-nav" .}}
 
   <header>
@@ -45,11 +79,13 @@
   {{end}}
 
   {{/*
-    Navigation only, deliberately no second copy of the star/keep/read controls.
-    They carry an element id that htmx swaps by, so a second set would either
-    share the id — leaving one of them stale after every click — or need its own,
-    which is two controls for one piece of state showing different answers on the
-    same screen. The keyboard shortcuts and the set above the headline are enough.
+    Navigation only, deliberately no second copy of the star/keep/read controls
+    inside the article. The set above the headline and the keyboard shortcuts are
+    enough.
+
+    On a wide screen there is a second set all the same, in this article's row in the
+    list beside it. The two have ids of their own, and every response that changes one
+    redraws the other, so they cannot show different answers. See the actions partial.
   */}}
   <footer class="reader-foot">
     {{/*

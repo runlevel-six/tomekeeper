@@ -36,6 +36,36 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+### Added
+
+- **The list and the open article side by side** on screens with room for both. From
+  about 1050px a list keeps its place as a column that scrolls by itself, and an
+  article opens next to it; from about 1400px the sidebar stands beside both. It covers
+  Unread, Everything, Starred, Saved, and every feed, category and tag. Each article
+  keeps its own URL, and Back, Forward, bookmarks and new tabs work as before. Nothing
+  opens until you choose it. Narrower screens, Search, Attention, and browsers without
+  JavaScript keep the single column.
+- **Hide list**, above the article, and the `l` key give the article the whole width.
+  This browser remembers it.
+- `GET /list?from=`, one list without the page around it, for the signed-in reader. An
+  article opened as a page of its own asks for its list there, only on a wide screen
+  and only while the list is showing.
+
+### Changed
+
+- With an article open beside its list, `j`, `k`, `n`, `p`, `o`, `u`, `Escape`, `s` and
+  `m` work on both without leaving the page. See the
+  [keyboard reference](docs/reference/cli.md#keyboard).
+- Marking an article read or unread by hand now updates the unread count at once,
+  rather than on the next page.
+
+### Fixed
+
+- The up and down arrow keys scroll an article again. On an article's page they were
+  taken for moving through a list that was not there.
+- A row marked unread by hand is no longer marked read again by scrolling past it, until
+  the page is reloaded.
+
 ## [v1.7.0] — 2026-12-23
 
 A minor release because it adds a feature: no migration, no extractor change. Change

@@ -2,13 +2,33 @@
 
 {{define "content"}}
 {{/*
+  The list, and where an article opened from it goes on a screen with room for both.
+  That half is hidden here and drawn by the stylesheet, so everywhere else this page is
+  its list and nothing more.
+*/}}
+{{with .Split}}
+<div class="list-pane" id="list-pane" data-from="{{.From}}" data-path="{{.Path}}">
+{{end}}
+{{template "list" .}}
+{{if .Split}}
+</div>
+<div class="article-pane" id="article-pane" hidden>
+  {{template "article-pane-head" false}}
+  <div class="article-slot"></div>
+</div>
+{{end}}
+{{end}}
+
+{{/* The list by itself, which is also what goes beside an article opened on its own. */}}
+{{define "list"}}
+{{/*
   data-mark-on-scroll turns on the script that marks rows read as they go past. An
   attribute on the list rather than a flag inside a script tag, for the same reason
   the unread count is one: the content security policy has no 'unsafe-inline'. Both
   halves of the decision — the reader's preference and this list's willingness — are
   already resolved in the handler, so its presence is the whole answer.
 */}}
-<div class="stream" id="stream" data-keyboard="stream"{{if .MarkOnScroll}} data-mark-on-scroll="1"{{end}}>
+<div class="stream" id="stream" data-keyboard="stream" data-title="{{template "title" .}}"{{if .MarkOnScroll}} data-mark-on-scroll="1"{{end}}>
   <div class="page-head">
     <h1>{{.Heading}}</h1>
 

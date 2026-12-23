@@ -66,6 +66,11 @@ type pageData struct {
 	// page. Empty on a fragment, which redraws none of it, and when it could not be
 	// read, which leaves the sidebar with its section links.
 	Sidebar []sidebarCategory
+
+	// Split is the list this page shows beside an article where there is room for
+	// both, nil on a page that has no such list. Decided by the list and not by the
+	// width: the stylesheet and the script know the width, and the server does not.
+	Split *splitList
 }
 
 func (s *Server) pageData(r *http.Request, nav string) pageData {
@@ -87,6 +92,7 @@ func (s *Server) pageData(r *http.Request, nav string) pageData {
 func (s *Server) listPageData(r *http.Request, spec streamSpec) pageData {
 	d := s.pageData(r, spec.Nav)
 	markSidebar(d.Sidebar, spec.Query)
+	d.Split = splitFor(spec)
 	return d
 }
 
@@ -270,6 +276,14 @@ func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, spec stream
 func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec streamSpec,
 	status int, mark markControl,
 ) {
+	s.drawStream(w, r, spec, status, mark, false)
+}
+
+// drawStream is renderStream, or with pane the list by itself, to go beside an
+// article that is already open. See split.go.
+func (s *Server) drawStream(w http.ResponseWriter, r *http.Request, spec streamSpec,
+	status int, mark markControl, pane bool,
+) {
 	userID := signedInUser(r)
 
 	q := spec.Query
@@ -285,6 +299,9 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 		}
 		q.BeforeSort, q.BeforeID = sortAt, id
 	}
+	if pane {
+		q = besideArticle(q)
+	}
 	q.Limit++
 
 	items, err := s.store.Stream(r.Context(), userID, q)
@@ -297,9 +314,9 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 	// Decided before the page data, because a fragment of rows has no chrome to
 	// draw the unread total into and should not pay to count it. See
 	// fragmentPageData.
-	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
+	fragment := !pane && isHTMX(r) && r.URL.Query().Get("before") != ""
 	var chrome pageData
-	if fragment {
+	if fragment || pane {
 		chrome = s.fragmentPageData(r, spec.Nav)
 	} else {
 		chrome = s.listPageData(r, spec)
@@ -356,6 +373,11 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 	// Same reasoning, and the same place: the attribute sits on the list's
 	// container, which a fragment of rows does not redraw.
 	page.MarkOnScroll = spec.ScrollMarkable && page.MarkReadOnScroll
+
+	if pane {
+		s.renderPane(w, "list", "stream", "list", page)
+		return
+	}
 
 	// The mark requests live at their own path, and pageData took this request's
 	// path for the reload control — which would leave the reload button on a
@@ -566,8 +588,16 @@ func (s *Server) handleArticle(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveArticle renders the reader, optionally saying which body it now shows.
+//
+// As a page, or as the article alone when the script asks for one to put beside its
+// list. One function for both, so that the two cannot come to differ.
 func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.ArticleID, promoted string) {
 	userID := signedInUser(r)
+
+	pane := wantsPane(r)
+	if pane {
+		neverStored(w)
+	}
 
 	view, err := s.store.ArticleForUser(r.Context(), userID, id)
 	if err != nil {
@@ -580,8 +610,16 @@ func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.A
 	// outcome for a bare link.
 	spec, haveList := s.streamSpecFor(r.Context(), userID, r.URL.Query().Get("from"))
 
+	var chrome pageData
+	if pane {
+		// The document around it is already on screen, sidebar and all.
+		chrome = s.fragmentPageData(r, spec.Nav)
+	} else {
+		chrome = s.listPageData(r, spec)
+	}
+
 	page := articlePage{
-		pageData:  s.listPageData(r, spec),
+		pageData:  chrome,
 		Article:   view.Article,
 		HasBody:   view.HasBody,
 		Read:      view.Read,
@@ -671,6 +709,12 @@ func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.A
 		}
 	}
 
+	if pane {
+		// Counted after the mark above, so the number includes it.
+		s.sendUnreadTotal(w, r)
+		s.renderPane(w, "article", "article", "article-pane", page)
+		return
+	}
 	s.render(w, http.StatusOK, "article", page)
 }
 
@@ -1180,21 +1224,42 @@ type actions struct {
 	Starred   bool
 	Kept      bool
 
+	// InReader says these are the open article's controls and not its row's. The two
+	// can be on screen together, so each has an element id of its own.
+	InReader bool
+
 	// OOB asks for an out-of-band swap, for a response that carries controls it was
 	// not aimed at. See the comment on the partial.
 	OOB bool
 }
 
+// ElementID is the id htmx finds these controls by.
+func (a actions) ElementID() string {
+	id := "actions-" + strconv.FormatInt(int64(a.ArticleID), 10)
+	if a.InReader {
+		return "reader-" + id
+	}
+	return id
+}
+
+// counterpart is the same state for the other place that shows it: the row for an
+// article's controls, and the article for a row's. Always out of band, because
+// nothing asked for it. The page's script drops it when that place is not on screen.
+func (a actions) counterpart() actions {
+	a.InReader, a.OOB = !a.InReader, true
+	return a
+}
+
 func (s *Server) handleToggleRead(w http.ResponseWriter, r *http.Request) {
-	s.toggle(w, r, s.store.SetRead)
+	s.toggle(w, r, s.store.SetRead, s.sendUnreadTotal)
 }
 
 func (s *Server) handleToggleStar(w http.ResponseWriter, r *http.Request) {
-	s.toggle(w, r, s.store.SetStarred)
+	s.toggle(w, r, s.store.SetStarred, nil)
 }
 
 func (s *Server) handleToggleKept(w http.ResponseWriter, r *http.Request) {
-	s.toggle(w, r, s.store.SetKept)
+	s.toggle(w, r, s.store.SetKept, nil)
 }
 
 // stateSetter is the shape SetRead and SetStarred share, so toggle can be written
@@ -1207,7 +1272,12 @@ type stateSetter func(context.Context, store.UserID, store.ArticleID, bool) (boo
 // The desired state comes from the form rather than being inferred by flipping
 // what the server currently has: a double-tap or a retried request would otherwise
 // toggle twice and land where it started.
-func (s *Server) toggle(w http.ResponseWriter, r *http.Request, set stateSetter) {
+//
+// after, when there is one, runs between the change and the response, for a change
+// that has more to report than the controls.
+func (s *Server) toggle(w http.ResponseWriter, r *http.Request, set stateSetter,
+	after func(http.ResponseWriter, *http.Request),
+) {
 	id, ok := pathID(r, "id")
 	if !ok {
 		http.NotFound(w, r)
@@ -1243,12 +1313,32 @@ func (s *Server) toggle(w http.ResponseWriter, r *http.Request, set stateSetter)
 	// replaces all three controls, so a missing Kept here rendered the keep button
 	// as "not kept" after any star or read toggle — the state was still in the
 	// database, but the reader was told otherwise until they reloaded.
-	s.renderFragment(w, http.StatusOK, "actions", actions{
+	controls := actions{
 		ArticleID: view.Article.ID,
 		Read:      view.Read,
 		Starred:   view.Starred,
 		Kept:      view.Kept,
-	})
+	}
+	if !isHTMX(r) {
+		// A form posted with no script. There is nothing to swap into, so a second
+		// copy would only be a second copy on a bare page.
+		s.renderFragment(w, http.StatusOK, "actions", controls)
+		return
+	}
+
+	if after != nil {
+		after(w, r)
+	}
+
+	// Both sets, because the article can be open beside its own row. htmx names the
+	// element it is about to replace, which says which of the two was pressed; the
+	// other goes along out of band.
+	other := controls.counterpart()
+	if r.Header.Get("HX-Target") == other.ElementID() {
+		controls.InReader = true
+		other = controls.counterpart()
+	}
+	s.renderFragmentList(w, http.StatusOK, "actions", []any{controls, other})
 }
 
 // handleAsset serves an archived image.

@@ -287,9 +287,11 @@ var templateFuncs = template.FuncMap{
 	},
 
 	// Projects the article page onto the shared "actions" partial.
-	"articleActions": func(p articlePage) actions {
-		return actions{ArticleID: p.Article.ID, Read: p.Read, Starred: p.Starred, Kept: p.Kept}
-	},
+	"articleActions": articleActions,
+
+	// The same for the article's row in the list beside it, which opening the article
+	// has just changed.
+	"rowActions": func(p articlePage) actions { return articleActions(p).counterpart() },
 
 	// Projects a stream row onto the shape the shared "actions" partial takes, so
 	// the control inside a row and the one returned by htmx are the same template
@@ -297,6 +299,13 @@ var templateFuncs = template.FuncMap{
 	"actionsOf": func(it store.StreamItem) actions {
 		return actions{ArticleID: it.ArticleID, Read: it.Read, Starred: it.Starred, Kept: it.Kept}
 	},
+}
+
+func articleActions(p articlePage) actions {
+	return actions{
+		ArticleID: p.Article.ID, Read: p.Read, Starred: p.Starred, Kept: p.Kept,
+		InReader: true,
+	}
 }
 
 func plural(n int, unit string) string {
