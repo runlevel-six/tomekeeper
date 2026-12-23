@@ -51,6 +51,8 @@ function element(attrs = {}) {
     },
     clicks: 0,
     classList: { contains: () => false, add() {}, remove() {} },
+    listeners: new Map(),
+    addEventListener(type, fn) { this.listeners.set(type, fn); },
     setAttribute(k, v) { this.attributes.set(k, v); },
     removeAttribute(k) { this.attributes.delete(k); },
     hasAttribute(k) { return this.attributes.has(k); },
@@ -62,7 +64,10 @@ function element(attrs = {}) {
   return el;
 }
 
-function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 1000 } = {}) {
+function makeWorld({
+  page = "article", bodyScrollsSideways = false, scrollY = 1000,
+  wide = false, storage = new Map(), counts = { total: 3, feeds: {}, categories: {} },
+} = {}) {
   const listeners = new Map();
   const navigated = [];
 
@@ -95,6 +100,36 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
   const navBadge = element({ tagName: "SPAN", className: "badge count" });
   const tabBadge = element({ tagName: "SPAN", className: "badge count" });
 
+  // The sidebar: its own Unread badge, one category with one feed in it, and the
+  // hooks the counts are written to.
+  const sideBadge = element({ tagName: "SPAN", className: "badge count" });
+  const feedCount = element({ tagName: "SPAN", className: "sidebar-count" });
+  feedCount.setAttribute("data-count-feed", "7");
+  const categoryCount = element({ tagName: "SPAN", className: "sidebar-count" });
+  categoryCount.setAttribute("data-count-category", "4");
+  const summary = element({ tagName: "SUMMARY" });
+  const details = element({ tagName: "DETAILS" });
+  details.open = false;
+  details.setAttribute("data-category", "4");
+  details.querySelector = (sel) => (sel === "summary" ? summary : null);
+  const sidebar = element({ tagName: "NAV", className: "sidebar" });
+  sidebar.querySelectorAll = (sel) => {
+    if (sel === "[data-count-feed]") return [feedCount];
+    if (sel === "[data-count-category]") return [categoryCount];
+    if (sel === "details[data-category]") return [details];
+    throw new Error("unexpected selector " + sel);
+  };
+  sidebar.hidePopover = () => toggleDrawer("closed");
+  const sideLink = element({ tagName: "A" });
+  sideLink.closest = (sel) => (sel.includes(".sidebar") ? sidebar : null);
+  const toggleDrawer = (newState) => sidebar.listeners.get("toggle")({ newState });
+
+  // What the page asked the server for, and timers that run when a test says so.
+  const requests = [];
+  const timers = new Map();
+  let nextTimer = 1;
+  const widths = new Map();
+
   const badgeCalls = [];
   const document = {
     body,
@@ -111,10 +146,17 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
       if (sel === ".chrome .reload") return reloadLink;
       if (sel === ".chrome") return chrome;
       if (sel === ".stream[data-mark-on-scroll]") return null;
+      if (sel === ".sidebar") return sidebar;
       return null;
     },
     querySelectorAll(sel) {
-      if (sel.includes(".badge.count")) return [navBadge, tabBadge];
+      if (sel.includes(".badge.count")) {
+        return sel.split(",").map((part) => ({
+          ".chrome .badge.count": navBadge,
+          ".sidebar .badge.count": sideBadge,
+          ".tabbar .badge.count": tabBadge,
+        })[part.trim()]);
+      }
       return [];
     },
     title: "(3) Unread — Tomekeeper",
@@ -129,8 +171,24 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
     scrollY,
     innerHeight: 1000,
     addEventListener() {},
-    setTimeout: () => 0,
-    clearTimeout() {},
+    setTimeout: (fn) => { timers.set(nextTimer, fn); return nextTimer++; },
+    clearTimeout: (id) => timers.delete(id),
+    matchMedia(query) {
+      if (!widths.has(query)) {
+        const width = element();
+        width.matches = query === "(min-width: 87.5em)" && wide;
+        widths.set(query, width);
+      }
+      return widths.get(query);
+    },
+    get localStorage() {
+      // What a browser with storage switched off does: the property itself throws.
+      if (!storage) throw new Error("storage is unavailable");
+      return {
+        getItem: (k) => storage.get(k) ?? null,
+        setItem: (k, v) => { storage.set(k, v); },
+      };
+    },
     getComputedStyle: (el) => ({ overflowX: el.overflowX }),
     location: { href: "", assign(h) { this.href = h; } },
     IntersectionObserver: class { observe() {} disconnect() {} },
@@ -146,7 +204,11 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
     IntersectionObserver: window.IntersectionObserver,
     Map, Set, Array, Math, String, Number, JSON, URLSearchParams,
     setTimeout: window.setTimeout, clearTimeout: window.clearTimeout,
-    fetch: () => Promise.resolve({ ok: true }),
+    fetch: (url, options) => {
+      requests.push({ url, options });
+      if (!counts) return Promise.resolve({ ok: false, status: 500 });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(counts) });
+    },
     console,
   };
   vm.createContext(sandbox);
@@ -157,18 +219,47 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
     (bodyListeners.get(type) || []).forEach((h) => h({ detail }));
   }
 
-  function fire(type, points, changed) {
+  function fire(type, points, { changed, target } = {}) {
     const handlers = listeners.get(type) || [];
     const event = {
       touches: points.map(([x, y]) => ({ clientX: x, clientY: y })),
       changedTouches: (changed || points).map(([x, y]) => ({ clientX: x, clientY: y })),
-      target: bodyScrollsSideways ? wideBlock : proseNode,
+      target: target || (bodyScrollsSideways ? wideBlock : proseNode),
       preventDefault() {},
     };
     handlers.forEach((h) => h(event));
   }
 
+  // key presses one key and reports whether the page took it from the browser.
+  function key(name, target = proseNode) {
+    let taken = false;
+    const event = { key: name, target, preventDefault() { taken = true; } };
+    (listeners.get("keydown") || []).forEach((h) => h(event));
+    return taken;
+  }
+
+  function becomeVisible() {
+    (listeners.get("visibilitychange") || []).forEach((h) => h({}));
+  }
+
+  // settle lets answers arrive; runTimers lets a pause elapse, then settles.
+  async function settle() { for (let i = 0; i < 10; i++) await Promise.resolve(); }
+  async function runTimers() {
+    const due = [...timers.values()];
+    timers.clear();
+    due.forEach((fn) => fn());
+    await settle();
+  }
+
+  function resize(query) {
+    widths.forEach((width, q) => { width.matches = q === query; });
+    widths.get(query).listeners.get("change")({});
+  }
+
   return {
+    key, becomeVisible, settle, runTimers, resize, toggleDrawer, requests, storage,
+    sideBadge, sideLink, feedCount, categoryCount, details, summary,
+    setCounts(next) { counts = next; },
     fire, fireOn, navigated, article, streamEnd, chrome, navBadge, tabBadge,
     get title() { return document.title; },
     get bodyUnread() { return body.getAttribute("data-unread"); },
@@ -462,6 +553,173 @@ function makeWorld({ page = "article", bodyScrollsSideways = false, scrollY = 10
   check("a negative count is ignored", w.title, "(3) Unread — Tomekeeper");
   w.fireOn("tome:unread", {});
   check("a missing count is ignored", w.title, "(3) Unread — Tomekeeper");
+}
+
+// --- the sidebar -----------------------------------------------------------
+
+const someCounts = { total: 9, feeds: { 7: 5 }, categories: { 4: 6 } };
+
+{
+  // The counts cost an aggregate over the archive, so a page that shows no sidebar
+  // must not ask: not on arrival, not after marking, not on coming back.
+  const w = makeWorld({ page: "list" });
+  await w.runTimers();
+  w.fireOn("tome:unread", { count: 2 });
+  w.becomeVisible();
+  await w.runTimers();
+  check("no counts are requested while the sidebar is not showing", w.requests.length, 0);
+}
+
+{
+  const w = makeWorld({ page: "list", wide: true, counts: someCounts });
+  await w.settle();
+  check("a permanent sidebar asks once on arrival", w.requests.length, 1);
+  check("it asks the counts endpoint", w.requests[0].url, "/unread-counts");
+  check("a feed's count is shown", w.feedCount.textContent, "5");
+  check("a feed's count is visible", w.feedCount.hidden, false);
+  check("a category's count is shown", w.categoryCount.textContent, "6");
+  check("the total comes with them", w.sideBadge.textContent, "9");
+}
+
+{
+  const w = makeWorld({ page: "list", counts: someCounts });
+  w.toggleDrawer("open");
+  await w.settle();
+  check("opening the drawer asks", w.requests.length, 1);
+  check("and fills it in", w.feedCount.textContent, "5");
+  w.toggleDrawer("closed");
+  w.fireOn("tome:unread", { count: 2 });
+  await w.runTimers();
+  check("a closed drawer does not ask again", w.requests.length, 1);
+}
+
+{
+  const w = makeWorld({ page: "list", wide: true, counts: someCounts });
+  await w.settle();
+  w.fireOn("tome:unread", { count: 8 });
+  w.fireOn("tome:unread", { count: 7 });
+  w.becomeVisible();
+  check("a refresh waits for the burst to finish", w.requests.length, 1);
+  await w.runTimers();
+  check("a burst is one request", w.requests.length, 2);
+}
+
+{
+  // The reader's total goes to every Unread badge, and to nothing else.
+  const w = makeWorld({ page: "list", wide: true, counts: someCounts });
+  await w.settle();
+  w.fireOn("tome:unread", { count: 2 });
+  check("the sidebar's Unread total is updated", w.sideBadge.textContent, "2");
+  check("a feed's count is not the total's to change", w.feedCount.textContent, "5");
+  check("nor is a category's", w.categoryCount.textContent, "6");
+}
+
+{
+  const w = makeWorld({ page: "list", wide: true, counts: null });
+  await w.settle();
+  check("a failed request leaves the counts hidden", w.feedCount.hidden, true);
+  check("and leaves the total alone", w.title, "(3) Unread — Tomekeeper");
+  // A later failure takes away numbers that may no longer be true.
+  w.setCounts(someCounts);
+  w.becomeVisible();
+  await w.runTimers();
+  check("a later answer is shown", w.feedCount.hidden, false);
+  w.setCounts(null);
+  w.becomeVisible();
+  await w.runTimers();
+  check("a failure after that hides them again", w.feedCount.hidden, true);
+}
+
+{
+  // The three gestures, each performed exactly as the cases above perform it, but
+  // starting in the sidebar.
+  const swipe = makeWorld();
+  const from = { target: swipe.sideLink };
+  swipe.fire("touchstart", [[20, 400]], from);
+  swipe.fire("touchmove", [[140, 405]], from);
+  swipe.fire("touchend", [[140, 405]], from);
+  check("a swipe in the sidebar does not go back", swipe.navigated.length, 0);
+
+  const reload = makeWorld({ scrollY: 0 });
+  const top = { target: reload.sideLink };
+  reload.fire("touchstart", [[200, 100]], top);
+  reload.fire("touchmove", [[202, 200]], top);
+  check("a pull in the sidebar does not move the header", reload.chrome.hasAttribute("data-pulling"), false);
+  reload.fire("touchend", [[202, 200]], top);
+  check("a pull in the sidebar does not reload", reload.navigated.length, 0);
+
+  const mark = makeWorld({ page: "list" });
+  const end = { target: mark.sideLink };
+  mark.fire("touchstart", [[200, 800]], end);
+  mark.fire("touchmove", [[200, 700]], end);
+  check("a pull in the sidebar does not arm the mark control", mark.streamEnd.hasAttribute("data-pull-armed"), false);
+  mark.fire("touchend", [[200, 700]], end);
+  check("a pull in the sidebar marks nothing", mark.href, "");
+
+  // The drawer lies over the page, so while it is open a drag beside it is meant
+  // for the drawer too.
+  const beside = makeWorld();
+  beside.toggleDrawer("open");
+  beside.fire("touchstart", [[320, 400]]);
+  beside.fire("touchmove", [[440, 405]]);
+  beside.fire("touchend", [[440, 405]]);
+  check("a swipe beside the open drawer does not go back", beside.navigated.length, 0);
+}
+
+{
+  const w = makeWorld();
+  w.toggleDrawer("open");
+  check("Escape with the drawer open is left to the browser", w.key("Escape"), false);
+  check("and does not go back to the list", w.navigated.length, 0);
+  w.toggleDrawer("closed");
+  w.key("Escape");
+  check("Escape with it closed goes back as before", w.navigated.join(","), "up");
+}
+
+{
+  // Enter opens the selected entry, and used to take the key from whatever had
+  // focus. A link in the sidebar needs it.
+  const w = makeWorld({ page: "list" });
+  check("Enter on a sidebar control is left to the browser", w.key("Enter", w.sideLink), false);
+  check("Enter elsewhere is still the page's", w.key("Enter"), true);
+}
+
+{
+  // Left open, it would be invisible and still swallowing Escape and the gestures.
+  const w = makeWorld({ counts: someCounts });
+  w.toggleDrawer("open");
+  w.resize("(max-width: 34rem)");
+  w.key("Escape");
+  check("narrowing to a phone closes the drawer", w.navigated.join(","), "up");
+  await w.settle();
+  w.fireOn("tome:unread", { count: 2 });
+  await w.runTimers();
+  check("and stops the counts", w.requests.length, 1);
+}
+
+{
+  // Remembered by id, across pages, and only when somebody chose it.
+  const storage = new Map();
+  const first = makeWorld({ page: "list", storage });
+  check("a folder starts closed", first.details.open, false);
+  first.summary.listeners.get("click")({});
+  check("only the id is stored", [...storage.values()].join("|"), '["4"]');
+
+  const second = makeWorld({ page: "list", storage });
+  check("an opened folder stays open on the next page", second.details.open, true);
+  second.summary.listeners.get("click")({});
+  const third = makeWorld({ page: "list", storage });
+  check("and a closed one stays closed", third.details.open, false);
+}
+
+{
+  // With storage switched off, or holding nonsense, the page works the same.
+  const w = makeWorld({ page: "list", storage: null, wide: true, counts: someCounts });
+  w.summary.listeners.get("click")({});
+  await w.settle();
+  check("no storage costs only the remembering", w.feedCount.textContent, "5");
+  const odd = makeWorld({ page: "list", storage: new Map([["tome:open-categories", "{nonsense"]]) });
+  check("unreadable storage is ignored", odd.details.open, false);
 }
 
 // This block must stay last in the file. Cases appended after it run *after* the

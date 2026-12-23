@@ -681,6 +681,66 @@ func (s *Store) ListCategoryNames(ctx context.Context, userID UserID) ([]string,
 	return names, rows.Err()
 }
 
+// CategoryFeeds is one of a reader's folders and the names of what is in it.
+type CategoryFeeds struct {
+	// ID is zero, and Name empty, for the feeds that carry no category — the same
+	// convention Category uses.
+	ID    CategoryID
+	Name  string
+	Feeds []FeedName
+}
+
+// FeedName is as much of a subscription as a link to it needs.
+type FeedName struct {
+	ID    FeedID
+	Title string
+}
+
+// ListFeedNames is a reader's categories with the feeds filed under each.
+//
+// Names only, for the reason ListCategoryNames is: the sidebar this fills is on
+// every page, so it may cost what the number of subscriptions costs and must not
+// cost what the archive does. ListFeeds would be bounded too, but it carries every
+// column the poller needs and, starting from feeds, cannot see an empty category.
+//
+// Named categories first, in the order ListCategories uses, then the feeds with no
+// category when there are any.
+func (s *Store) ListFeedNames(ctx context.Context, userID UserID) ([]CategoryFeeds, error) {
+	// Both sides are scoped before the join rather than after it, so there is no
+	// row of anybody else's for the FULL JOIN to keep.
+	rows, err := s.pool.Query(ctx, `
+		SELECT COALESCE(c.id, 0), COALESCE(c.name, ''), f.id, COALESCE(f.title, '')
+		FROM (SELECT id, name FROM categories WHERE user_id = $1) c
+		  FULL JOIN (SELECT id, title, category_id FROM feeds WHERE user_id = $1) f
+		    ON f.category_id = c.id
+		ORDER BY (c.id IS NULL), c.name, c.id, f.title, f.id`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("listing feed names for user %d: %w", userID, err)
+	}
+	defer rows.Close()
+
+	var out []CategoryFeeds
+	for rows.Next() {
+		var (
+			category CategoryFeeds
+			feedID   *FeedID
+			title    string
+		)
+		if err := rows.Scan(&category.ID, &category.Name, &feedID, &title); err != nil {
+			return nil, fmt.Errorf("scanning a feed name: %w", err)
+		}
+		if len(out) == 0 || out[len(out)-1].ID != category.ID {
+			out = append(out, category)
+		}
+		// Null for a category with nothing in it, which still gets its entry.
+		if feedID != nil {
+			last := &out[len(out)-1]
+			last.Feeds = append(last.Feeds, FeedName{ID: *feedID, Title: title})
+		}
+	}
+	return out, rows.Err()
+}
+
 // FeedsInCategory lists the feeds filed under one category, so a category's
 // stream can say what it is made of. An empty name selects the feeds with no
 // category.

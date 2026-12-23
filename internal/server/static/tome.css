@@ -417,6 +417,9 @@ h2 { font-size: 1.15rem; margin: 0 0 0.35rem; line-height: 1.35; }
 .badge.warn { color: var(--accent); border-color: var(--accent); }
 .badge.bad  { color: var(--error); border-color: var(--error); }
 .badge.count { background: var(--accent); color: var(--bg); border-color: transparent; }
+/* The script hides a count that has reached zero, and the display above would
+   otherwise outrank the browser's own rule for the attribute. */
+.badge[hidden] { display: none; }
 .badge.pending { color: var(--ink-soft); font-style: italic; }
 
 /* Marking a whole list read: the offer, and the question it leads to.
@@ -1434,7 +1437,7 @@ kbd {
 /* ---------------------------------------------------------------------------
  * The tab bar
  *
- * Hidden above 34rem, where the header nav is one comfortable row. Below it, the
+ * Hidden above 34rem, where the header nav or the sidebar does this job. Below it, the
  * five sections a reader actually moves between come down here, against the
  * bottom of the screen where a thumb is — which is the whole point: installed as
  * a web app there is no browser chrome, no back button and no address bar, so
@@ -1516,6 +1519,190 @@ kbd {
      scanning. Still comfortably above the 44px a thumb needs to hit it. */
   .thumb img { width: 4rem; height: 4rem; }
   .entry, .result { gap: 0.7rem; }
+}
+
+/* ---------------------------------------------------------------------------
+ * The sidebar: the sections, then the reader's categories and feeds.
+ *
+ * One element in two shapes. From 87.5em — 1400px at the default font size — it is
+ * a column beside the page. Below that it is a drawer, which is the popover
+ * attribute's doing: closed until the header's button opens it, and closed again by
+ * Escape or a press elsewhere, with no script. At 34rem and below there is neither,
+ * because the tab bar is the navigation there.
+ *
+ * The rules outside a media query are the drawer, so the two queries below each say
+ * only how their width differs from it.
+ * ------------------------------------------------------------------------- */
+.sidebar { display: none; }
+
+.sidebar:popover-open {
+  display: block;
+  /* Over everything a popover arrives with: centered, bordered, and in the
+     system's colors rather than the palette's. */
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  max-width: 85vw;
+  border: 0;
+  border-right: 1px solid var(--rule);
+}
+
+/* A literal color, because custom properties did not always reach a backdrop. */
+.sidebar::backdrop { background: rgb(0 0 0 / 0.4); }
+
+.sidebar {
+  /* 16.5rem at the default font size, whatever text size the reader has chosen:
+     see --layout. */
+  width: calc(12.5rem * var(--layout));
+  overflow-y: auto;
+  /* Reaching the end of the feeds must not start scrolling the page behind. */
+  overscroll-behavior: contain;
+  padding: 0.75rem;
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(0.75rem + env(safe-area-inset-left, 0px));
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.88rem;
+  line-height: 1.35;
+
+  --sidebar-row: 2.1rem;
+}
+
+/* A finger needs more room than a pointer. 3rem clears 44px at every text size. */
+@media (pointer: coarse) {
+  .sidebar { --sidebar-row: 3rem; }
+}
+
+.sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: var(--sidebar-row);
+  padding: 0.25rem 0.6rem;
+  border-radius: 4px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.sidebar a:hover { color: var(--accent); }
+.sidebar a[aria-current="page"] {
+  color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+/* Inside the edge, since the sidebar scrolls and would cut off a ring outside it. */
+.sidebar a:focus-visible,
+.sidebar summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sidebar ul { list-style: none; margin: 0; padding: 0; }
+.sidebar ul.sidebar-categories {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
+}
+
+/* Names wrap rather than being cut short, and a feed listed by its address has no
+   spaces to wrap at. */
+.sidebar-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+/* Quiet, and not .badge.count: that is the reader's total, which the script writes
+   into every element carrying it. */
+.sidebar-count {
+  flex: none;
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-count[hidden] { display: none; }
+
+/* A category's name and the arrow that opens it are two controls on one line. The
+   details element follows the link in the document and its summary is lifted up
+   beside it, so the feeds still open underneath in the ordinary flow. */
+.sidebar-category { position: relative; }
+.sidebar-category > a { margin-right: 2.75rem; }
+.sidebar-category summary {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.75rem;
+  height: var(--sidebar-row);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--ink-soft);
+  cursor: pointer;
+  list-style: none;
+}
+.sidebar-category summary::-webkit-details-marker { display: none; }
+.sidebar-category summary:hover { color: var(--accent); }
+/* Drawn rather than typed, so it does not depend on a font having the character:
+   it is the only sign that the control is there. */
+.sidebar-arrow {
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.sidebar-category details[open] .sidebar-arrow { transform: rotate(45deg); }
+
+.sidebar-feeds a { padding-left: 1.4rem; }
+.sidebar-empty { margin: 0; padding: 0.25rem 0.6rem 0.5rem 1.4rem; color: var(--ink-soft); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar:popover-open { animation: sidebar-in 160ms ease-out; }
+  .sidebar-arrow { transition: transform 160ms ease-out; }
+}
+@keyframes sidebar-in { from { transform: translateX(-100%); } }
+
+/* No sidebar on a phone, and no button for one. */
+@media (max-width: 34rem) {
+  .sidebar, .sidebar:popover-open, .sidebar-open { display: none; }
+}
+
+@media (min-width: 87.5em) {
+  /* The sidebar takes the window's whole height, with the header above the page
+     beside it. Under the header it would start a header's height too low, and its
+     last rows could only be reached by scrolling the page. */
+  .with-sidebar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .with-sidebar > .chrome,
+  .with-sidebar > main { grid-column: 2; }
+
+  .sidebar {
+    display: block;
+    grid-column: 1;
+    grid-row: 1 / -1;
+
+    /* The document stays the scroller for the page; this only stays in view, and
+       scrolls by itself when there is more in it than the window holds. */
+    position: sticky;
+    inset: 0 auto auto auto;
+    align-self: start;
+    height: 100vh;
+    height: 100dvh;
+
+    /* The rest of what the popover attribute brings, undone. */
+    margin: 0;
+    max-height: none;
+    border: 0;
+    border-right: 1px solid var(--rule);
+  }
+
+  /* One set of section links, and the sidebar has them. */
+  .chrome nav.sections, .sidebar-open { display: none; }
 }
 
 /* Pages that are a document with sections rather than a list of articles:

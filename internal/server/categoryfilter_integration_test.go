@@ -79,7 +79,7 @@ func filedFixture(t *testing.T) (*reader, twoReadersHTTP, map[string]store.Artic
 func TestUnreadNarrowedToOneCategory(t *testing.T) {
 	rd, _, _ := filedFixture(t)
 
-	body := rd.body("/?category=Comics")
+	body := rd.main("/?category=Comics")
 
 	if !strings.Contains(body, "Comic Strip unread") {
 		t.Errorf("the narrowed list is missing its own unread article:\n%s", body)
@@ -107,7 +107,7 @@ func TestUnreadNarrowedToOneCategory(t *testing.T) {
 func TestUnreadNarrowedToTheNamelessCategory(t *testing.T) {
 	rd, _, _ := filedFixture(t)
 
-	body := rd.body("/?category=")
+	body := rd.main("/?category=")
 
 	if !strings.Contains(body, "Loose Wire unread") {
 		t.Errorf("the nameless category does not include its unfiled feed:\n%s", body)
@@ -122,7 +122,7 @@ func TestUnreadNarrowedToTheNamelessCategory(t *testing.T) {
 	}
 
 	// And the unfiltered list is still the unfiltered list.
-	if all := rd.body("/"); !strings.Contains(all, "Comic Strip unread") {
+	if all := rd.main("/"); !strings.Contains(all, "Comic Strip unread") {
 		t.Error("narrowing leaked into the plain unread list")
 	}
 }
@@ -131,7 +131,7 @@ func TestUnreadNarrowedToTheNamelessCategory(t *testing.T) {
 func TestTheCategoryControlIsDrawnWhereItBelongs(t *testing.T) {
 	rd, _, _ := filedFixture(t)
 
-	unread := rd.body("/?category=Comics")
+	unread := rd.main("/?category=Comics")
 	for _, want := range []string{
 		`href="/?category=Tech"`, // sideways, staying unread
 		`href="/?category="`,     // the nameless bucket
@@ -149,7 +149,7 @@ func TestTheCategoryControlIsDrawnWhereItBelongs(t *testing.T) {
 
 	// From Everything, narrowing points at the category's own address rather than at a
 	// second address for the same articles.
-	all := rd.body("/all")
+	all := rd.main("/all")
 	if !strings.Contains(all, `href="/categories?name=Comics"`) {
 		t.Errorf("Everything's control does not point at the category view:\n%s", all)
 	}
@@ -159,7 +159,7 @@ func TestTheCategoryControlIsDrawnWhereItBelongs(t *testing.T) {
 
 	// The lists where narrowing is meaningless do not carry it.
 	for _, path := range []string{"/starred", "/saved"} {
-		if body := rd.body(path); strings.Contains(body, `class="stream-filter"`) {
+		if body := rd.main(path); strings.Contains(body, `class="stream-filter"`) {
 			t.Errorf("%s carries a category control", path)
 		}
 	}
@@ -186,7 +186,7 @@ func TestMarkingTheNarrowedListReadLeavesTheRestUnread(t *testing.T) {
 	token := "unread-category:Comics"
 
 	// The control is offered, counted over the whole narrowed list.
-	body := rd.body("/?category=Comics")
+	body := rd.main("/?category=Comics")
 	if !strings.Contains(body, "Mark 1 as read") {
 		t.Errorf("the narrowed list offers no scoped mark-read control:\n%s", body)
 	}
@@ -198,7 +198,7 @@ func TestMarkingTheNarrowedListReadLeavesTheRestUnread(t *testing.T) {
 	}
 
 	// The confirmation names the list rather than "Unread".
-	confirm := rd.body("/mark-read?from=" + url.QueryEscape(token))
+	confirm := rd.main("/mark-read?from=" + url.QueryEscape(token))
 	if !strings.Contains(confirm, "Unread in Comics") {
 		t.Errorf("the confirmation does not name the narrowed list:\n%s", confirm)
 	}
@@ -225,7 +225,7 @@ func TestMarkingTheNarrowedListReadLeavesTheRestUnread(t *testing.T) {
 func TestAnArticleOpenedFromTheNarrowedListRemembersIt(t *testing.T) {
 	rd, _, ids := filedFixture(t)
 
-	body := rd.body("/?category=Comics")
+	body := rd.main("/?category=Comics")
 	id := strconv.FormatInt(int64(ids["Comic Strip unread"]), 10)
 	if !strings.Contains(body, "/articles/"+id+"?from=unread-category:Comics") &&
 		!strings.Contains(body, "/articles/"+id+"?from=unread-category%3aComics") &&
@@ -233,7 +233,7 @@ func TestAnArticleOpenedFromTheNarrowedListRemembersIt(t *testing.T) {
 		t.Errorf("the article link does not carry the narrowed list:\n%s", body)
 	}
 
-	article := rd.body("/articles/" + id + "?from=" + url.QueryEscape("unread-category:Comics"))
+	article := rd.main("/articles/" + id + "?from=" + url.QueryEscape("unread-category:Comics"))
 	if !strings.Contains(article, "Unread in Comics") {
 		t.Errorf("the article page does not offer the way back to the narrowed list:\n%s", article)
 	}
@@ -254,7 +254,7 @@ func TestACategoryNameThatNeedsEscaping(t *testing.T) {
 		t.Fatalf("UpsertFeed() = %v", err)
 	}
 
-	body := rd.body("/?category=" + url.QueryEscape(name))
+	body := rd.main("/?category=" + url.QueryEscape(name))
 	if !strings.Contains(body, escaped("Unread in "+name)) {
 		t.Errorf("the page does not name the category correctly:\n%s", body)
 	}

@@ -94,7 +94,7 @@ func TestEditingOntoATakenAddressNamesTheOtherFeedAndOffersTheWayOut(t *testing.
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("POST %s = %d, want 409\n%s", editPath(spare), rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	// Which subscription holds the address, said by name.
 	if !strings.Contains(body, "Tech Letter") {
@@ -127,7 +127,7 @@ func TestUnsubscribeAsksFirstAndSaysWhatItCosts(t *testing.T) {
 	rd, tr := readingFixture(t)
 	feedID, _ := carriedFeed(t, tr, "quiet", false)
 
-	body := rd.body("/feeds?unsubscribe=" + strconv.FormatInt(int64(feedID), 10))
+	body := rd.main("/feeds?unsubscribe=" + strconv.FormatInt(int64(feedID), 10))
 
 	for _, want := range []string{
 		"Unsubscribe from quiet?",
@@ -161,7 +161,7 @@ func TestUnsubscribeSaysWhenNothingIsLost(t *testing.T) {
 	// predicate, and the reason this is not a warning.
 	feedID, _ := carriedFeed(t, tr, "read", true)
 
-	body := rd.body("/feeds?unsubscribe=" + strconv.FormatInt(int64(feedID), 10))
+	body := rd.main("/feeds?unsubscribe=" + strconv.FormatInt(int64(feedID), 10))
 	if !strings.Contains(body, "All of them stay in your lists") {
 		t.Errorf("the confirmation does not say the articles are safe:\n%s", body)
 	}
@@ -181,7 +181,7 @@ func TestUnsubscribeKeepsTheArticles(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST %s = %d, want 200\n%s", unsubscribePath(feedID), rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 	if !strings.Contains(body, "Unsubscribed from <strong>kept</strong>") {
 		t.Errorf("the page does not confirm the removal:\n%s", body)
 	}
@@ -207,7 +207,7 @@ func TestUnsubscribeKeepsTheArticles(t *testing.T) {
 	}
 
 	// And it is still reachable, because she had read it.
-	if all := rd.body("/all"); !strings.Contains(all, "kept post") {
+	if all := rd.main("/all"); !strings.Contains(all, "kept post") {
 		t.Errorf("an article she had read left her lists with the feed:\n%s", all)
 	}
 
@@ -242,7 +242,7 @@ func TestUnsubscribeIsScopedAndForgiving(t *testing.T) {
 
 	// A question about a feed that has already gone — a link followed twice — leaves
 	// the page as it was rather than erroring.
-	body := rd.body("/feeds?unsubscribe=999999")
+	body := rd.main("/feeds?unsubscribe=999999")
 	if !strings.Contains(body, "Add a feed") {
 		t.Errorf("a stale unsubscribe link did not fall back to the page:\n%s", body)
 	}
@@ -260,7 +260,7 @@ func TestUnsubscribeKeepsTheReadersView(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	if !strings.Contains(body, `value="alice"`) {
 		t.Errorf("the page came back without the filter:\n%s", body)
@@ -276,13 +276,13 @@ func TestTheEditFormOffersUnsubscribe(t *testing.T) {
 	feedID, _ := carriedFeed(t, tr, "offered", false)
 	id := strconv.FormatInt(int64(feedID), 10)
 
-	body := rd.body("/feeds?edit=" + id)
+	body := rd.main("/feeds?edit=" + id)
 	if !strings.Contains(body, "unsubscribe="+id) {
 		t.Errorf("the edit form offers no way to unsubscribe:\n%s", body)
 	}
 
 	// Not on the blank add form, which has no subscription to remove.
-	if plain := rd.body("/feeds"); strings.Contains(plain, "Unsubscribe") {
+	if plain := rd.main("/feeds"); strings.Contains(plain, "Unsubscribe") {
 		t.Errorf("the add form offers to unsubscribe:\n%s", plain)
 	}
 }

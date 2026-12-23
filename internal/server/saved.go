@@ -119,9 +119,18 @@ func (s *Server) renderSaved(w http.ResponseWriter, r *http.Request, status int,
 		return
 	}
 
+	// Rows for infinite scroll, which have no chrome to draw. See fragmentPageData.
+	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
+	var chrome pageData
+	if fragment {
+		chrome = s.fragmentPageData(r, spec.Nav)
+	} else {
+		chrome = s.listPageData(r, spec)
+	}
+
 	page := savedPage{
 		streamPage: streamPage{
-			pageData: s.pageData(r, spec.Nav),
+			pageData: chrome,
 			Heading:  spec.Heading,
 			Empty:    spec.Empty,
 			From:     spec.Token,
@@ -136,7 +145,7 @@ func (s *Server) renderSaved(w http.ResponseWriter, r *http.Request, status int,
 	}
 	page.Items = items
 
-	if isHTMX(r) && r.URL.Query().Get("before") != "" {
+	if fragment {
 		s.renderFragment(w, http.StatusOK, "stream-rows", page.streamPage)
 		return
 	}

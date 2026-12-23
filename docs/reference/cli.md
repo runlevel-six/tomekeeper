@@ -903,6 +903,7 @@ is there — the same reasoning that makes another reader's article not-found.
 | `GET /mark-read?from=` | Asks before marking a whole list read. `from=` names the list; with no list it redirects to Unread. |
 | `POST /mark-read` | Marks everything unread in one list read, then redirects to Unread. Same `from=`. |
 | `POST /mark-read/scrolled` | Marks named articles read after they were scrolled past. `ids=` is a comma-separated list. `409` when the preference is off. |
+| `GET /unread-counts` | Unread articles by feed and by category, as JSON. For the [sidebar](#the-sidebar); see there. |
 | `POST /articles/{id}/read` | Mark read or unread. `on=true` or `on=false`. |
 | `POST /articles/{id}/star` | Star or unstar. Same form field. |
 | `POST /articles/{id}/keep` | Keep permanently, or stop. Same form field. |
@@ -1499,6 +1500,9 @@ mostly-downward one at the top is the refresh, and a drag that turns into a scro
 neither. Deciding at the end would let a long diagonal satisfy two of them at once
 and navigate twice.
 
+A touch that begins in the [sidebar](#the-sidebar) is none of these, and nor is any
+while its drawer is open.
+
 The pull gestures give up if the drag turns into a scroll —
 reading is mostly vertical scrolling, so that is judged on the way rather than at the
 end. A swipe that begins inside something scrollable sideways belongs to that thing:
@@ -1517,11 +1521,11 @@ can reliably reproduce on a phone.
 ### `POST /mark-read/scrolled` — marking read on the way past
 
 Its response carries the reader's fresh unread total in `HX-Trigger`, as
-`{"tome:unread":{"count":N}}`. The count is shown in four places — the document
-title, the nav badge, the tab bar badge, and the installed app's icon — and all four
-were rendered at page load, so reading by scrolling used to leave every one of them
+`{"tome:unread":{"count":N}}`. The count is shown in five places — the document
+title, the nav badge, the sidebar's, the tab bar's, and the installed app's icon — and
+all of them were rendered at page load, so reading by scrolling used to leave every one of them
 wrong until the next navigation. A header rather than another swapped fragment
-because the number has four destinations and no single element to swap, and because
+because the number has five destinations and no single element to swap, and because
 `script-src` is `'self'` so nothing inline can carry it.
 
 The only place in this interface where reading state changes without anybody
@@ -1582,6 +1586,42 @@ Every token has the variable part last, which is why the narrowed unread list is
 from somebody else's reader and may contain a colon — "Cooking: BBQ" is a plausible
 folder — so the argument has to be taken whole rather than split.
 
+### The sidebar
+
+On anything wider than a phone, every page carries a sidebar: the same sections as the
+header, then the reader's categories, each with its feeds, and last the feeds with no
+category.
+
+| Width | What is drawn |
+|---|---|
+| 87.5em and wider (1400px at the default font size) | The sidebar, beside the page. It stays in view and scrolls by itself. The header's section links are hidden, since the sidebar has them. |
+| Between 34rem and 87.5em | The header as it was, with a **Menu** button that opens the sidebar as a drawer. Escape, or a press outside it, closes it. |
+| 34rem and narrower | Neither. The [tab bar](#installed-as-a-web-app) is the navigation there. |
+
+A category's name leads to its unread list and a feed's to that feed. The arrow beside
+a category is a separate control that shows its feeds. The feed or category being read
+is marked, with its category open, and still is on an article opened from that list.
+Which categories were left open is kept in the browser's `localStorage`, as category
+ids and never names.
+
+It is one `<nav>` with the `popover` attribute, so the drawer and every link work with
+JavaScript off. What needs the script is the unread counts and the remembering.
+
+The names are part of the page and cost one query over `categories` and `feeds`. The
+counts are not, because per feed and per category they are aggregates over the whole
+archive. The script fetches them from `GET /unread-counts` when the sidebar is showing
+— permanently, or because the drawer was opened — and again after articles are marked
+on the way past or the page comes back to the foreground:
+
+```json
+{"total": 9, "feeds": {"7": 5, "12": 6}, "categories": {"4": 9}}
+```
+
+Keys are ids, and `"0"` under `categories` is the feeds with no category. Whatever has
+nothing unread is left out. The figures need not add up: an article two feeds carried
+counts in each feed, once in their category, and once in the total. The response is
+`Cache-Control: private, no-store`. If it fails, the names are shown without numbers.
+
 ### Narrowing a list to one category
 
 **Unread** and **Everything** carry a row of category links above the list, and so do
@@ -1631,7 +1671,7 @@ pages, which want rows rather than a document.
 | `o` / `Enter` | Open the selected entry |
 | `n` | Next article (in the reader) |
 | `p` | Previous article (in the reader) |
-| `u` / `Escape` | Back to the list the article was opened from |
+| `u` / `Escape` | Back to the list the article was opened from. With the sidebar drawer open, `Escape` closes that instead. |
 | `r` | Reload this page |
 | `s` | Star or unstar |
 | `m` | Mark read or unread |
@@ -1651,7 +1691,9 @@ is why the page draws the navigation it does:
 - A **tab bar** fixed to the foot of the screen below 34rem — unread, categories,
   search, starred, saved — since there is no browser UI and a thumb reaches the
   bottom. The same links live in the header nav at wider widths, and are hidden
-  from it below the threshold so each exists once in the document.
+  from it below the threshold so that each is shown once.
+- A **[sidebar](#the-sidebar)** of categories and feeds above that width: a drawer
+  behind a button in the header, or permanently beside the page on a wide window.
 - A **reload control** in the header, which is a link to the page itself. There is
   no address bar, no reload button, and no pull-to-refresh in a standalone window.
 - The **unread count leads the `<title>`**, as `(12) Unread — Tomekeeper`, and is

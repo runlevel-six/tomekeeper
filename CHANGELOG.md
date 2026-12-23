@@ -36,6 +36,26 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+No migration, no extractor change.
+
+### Added
+
+- **A navigation sidebar on screens wider than a phone**: the sections, then your
+  categories with the feeds in each, and what is unread beside every name. From about
+  1400px it stays beside the page, and the header's section links give way to it.
+  Below that it is a drawer behind a **Menu** button in the header. A phone keeps the
+  header and tab bar it had. A category's name opens its unread articles, the arrow
+  beside it shows its feeds, and this browser remembers which categories you left
+  open. It opens and every link works without JavaScript; only the counts need it.
+- `GET /unread-counts`, the unread count of each feed and category as JSON, for the
+  signed-in reader. The sidebar asks for it only while it is showing, so no page got
+  slower to draw.
+
+### Fixed
+
+- The unread badge in the header and tab bar now disappears when marking on scroll
+  takes it to zero. The script hid it, and the stylesheet was showing it again.
+
 ## [v1.6.1] — 2026-12-17
 
 A patch: no migration, no extractor change. Change the tag and apply.

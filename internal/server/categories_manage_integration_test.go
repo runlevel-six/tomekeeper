@@ -15,7 +15,7 @@ import (
 func categoryID(t *testing.T, rd *reader, name string) string {
 	t.Helper()
 
-	body := rd.body("/categories")
+	body := rd.main("/categories")
 	// The row's own management link is the only place the id appears.
 	i := strings.Index(body, ">"+name+"<")
 	if i < 0 {
@@ -50,7 +50,7 @@ func TestAnEmptyCategoryCanBeCreatedAndSeen(t *testing.T) {
 
 	createCategory(t, rd, "Reading later")
 
-	body := rd.body("/categories")
+	body := rd.main("/categories")
 	if !strings.Contains(body, "Reading later") {
 		t.Errorf("the new category is not on the index:\n%s", body)
 	}
@@ -89,7 +89,7 @@ func TestTheNamelessBucketOffersNoManagementControls(t *testing.T) {
 		t.Fatalf("SetFeedCategory() = %v", err)
 	}
 
-	body := rd.body("/categories")
+	body := rd.main("/categories")
 	heading := categoryHeadingFor(t, body)
 	if heading == "" {
 		t.Fatalf("the index has no nameless bucket:\n%s", body)
@@ -175,7 +175,7 @@ func TestNoAnswerToTheDeletePromptLosesAnArticle(t *testing.T) {
 			// subscription hides anything never opened. Asserted rather than glossed
 			// over — it is the residue `tome prune` exists to answer, and a test that
 			// expected the article to stay listed would have been asserting a bug.
-			listed := strings.Contains(rd.body("/all"), "Alice")
+			listed := strings.Contains(rd.main("/all"), "Alice")
 			wantListed := tc.disposition != "unsubscribe"
 			if listed != wantListed {
 				t.Errorf("article listed = %v after %q, want %v", listed, tc.disposition, wantListed)
@@ -194,7 +194,7 @@ func TestNoAnswerToTheDeletePromptLosesAnArticle(t *testing.T) {
 			// opened has stopped being listed. A reader told only the reassuring half
 			// concludes the interface lost their archive.
 			if tc.disposition == "unsubscribe" {
-				out := rec.Body.String()
+				out := mainOf(t, rec.Body.String())
 				if !strings.Contains(out, "Nothing they archived was deleted") {
 					t.Errorf("the unsubscribe outcome does not say the archive was kept:\n%s", out)
 				}
@@ -245,7 +245,7 @@ func TestTheDeletePromptSaysWhatItWillAndWillNotDo(t *testing.T) {
 		t.Fatalf("SetFeedCategory() = %v", err)
 	}
 
-	body := rd.body("/categories?delete=" + strconv.FormatInt(int64(cid), 10))
+	body := rd.main("/categories?delete=" + strconv.FormatInt(int64(cid), 10))
 
 	for _, want := range []string{
 		"Delete", "1 feed",
@@ -265,7 +265,7 @@ func TestTheDeletePromptSaysWhatItWillAndWillNotDo(t *testing.T) {
 	}
 
 	createCategory(t, rd, "Elsewhere")
-	body = rd.body("/categories?delete=" + strconv.FormatInt(int64(cid), 10))
+	body = rd.main("/categories?delete=" + strconv.FormatInt(int64(cid), 10))
 	if !strings.Contains(body, `value="move"`) {
 		t.Errorf("the prompt does not offer a move now that there is somewhere to go:\n%s", body)
 	}
@@ -305,7 +305,7 @@ func TestRenamingFromThePageKeepsTheFeeds(t *testing.T) {
 	}
 
 	// And the stream keyed by the new name finds the article.
-	if body := rd.body("/categories?name=Technology"); !strings.Contains(body, "Alice") {
+	if body := rd.main("/categories?name=Technology"); !strings.Contains(body, "Alice") {
 		t.Errorf("the renamed category's stream is empty:\n%s", body)
 	}
 }

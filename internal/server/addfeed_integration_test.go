@@ -100,7 +100,7 @@ func TestAddFeedTestReportsWithoutSubscribing(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/test = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	// What the feed calls itself, how much it carries, and a title a reader would
 	// recognize: the three things that answer "is this the feed I meant".
@@ -135,7 +135,7 @@ func TestAddFeedTestDiscoversTheFeedFromASitePage(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/test = %d, want 200", rec.Code)
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	if !strings.Contains(body, "advertises") {
 		t.Errorf("the page does not say the feed was discovered rather than given:\n%s", body)
@@ -156,7 +156,7 @@ func TestAddFeedTestReportsAPageWithNoFeed(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/test = %d, want 200", rec.Code)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "does not advertise one") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "does not advertise one") {
 		t.Errorf("a page with no feed was not explained:\n%s", body)
 	}
 }
@@ -174,7 +174,7 @@ func TestAddFeedSubscribes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/add = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "Subscribed") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "Subscribed") {
 		t.Errorf("the page does not confirm the subscription:\n%s", body)
 	}
 
@@ -188,7 +188,7 @@ func TestAddFeedSubscribes(t *testing.T) {
 	}
 
 	// It is in the list, and the category links to that category's stream.
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 	if !strings.Contains(body, "Example Engineering") {
 		t.Errorf("the new feed is not in the list:\n%s", body)
 	}
@@ -202,7 +202,7 @@ func TestAddFeedSubscribes(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/add twice = %d, want 200", rec.Code)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "Already subscribed") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "Already subscribed") {
 		t.Errorf("a repeated add did not say it was already subscribed:\n%s", body)
 	}
 	if n := feedCountFor(t, tr, site.URL+"/feed.xml"); n != 1 {
@@ -244,7 +244,7 @@ func TestAddFeedRefusesSomethingThatIsNotAURL(t *testing.T) {
 func TestAddFeedWithoutAFetchClient(t *testing.T) {
 	rd, tr := readingFixture(t)
 
-	if body := rd.body("/feeds"); strings.Contains(body, `formaction="/feeds/test"`) {
+	if body := rd.main("/feeds"); strings.Contains(body, `formaction="/feeds/test"`) {
 		t.Error("the test button is offered by an instance that cannot test")
 	}
 
@@ -252,7 +252,7 @@ func TestAddFeedWithoutAFetchClient(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/test = %d, want 200", rec.Code)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "cannot test a feed") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "cannot test a feed") {
 		t.Errorf("the page does not explain that testing is unavailable:\n%s", body)
 	}
 
@@ -287,7 +287,7 @@ func TestFeedFormOffersTheCategoriesThatExist(t *testing.T) {
 		t.Fatalf("CreateCategory() = %v", err)
 	}
 
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 	for _, want := range []string{
 		`<option value="Comics">`,
 		`<option value="Reading later">`,

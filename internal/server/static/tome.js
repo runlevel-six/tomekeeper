@@ -43,21 +43,26 @@
 
   // applyUnread puts one authoritative count everywhere it is shown.
   //
-  // Four places: the document title, the nav badge, the tab bar badge, and the app
-  // icon. All four were rendered at page load and then left to drift while somebody
+  // Five places: the document title, the nav badge, the sidebar's, the tab bar's, and
+  // the app icon. All were rendered at page load and then left to drift while somebody
   // read — and a badge fixed on its own would have disagreed with the numbers beside
   // it, which reads as a broken count rather than as a stale page.
   //
   // The number comes from the server, in the HX-Trigger header on a scrolled-mark
-  // response, so this is not client-side arithmetic that can drift from the truth.
+  // response or with the sidebar's counts, so this is not client-side arithmetic that
+  // can drift from the truth.
+  //
+  // Only .badge.count means the total. The sidebar's per-feed and per-category
+  // numbers are .sidebar-count, precisely so that this cannot write over them.
   function applyUnread(count) {
     if (typeof count !== "number" || count < 0) return;
 
     document.body.setAttribute("data-unread", String(count));
 
-    // The two visible badges. Removed rather than shown as zero: the markup omits
-    // them entirely at zero, and a "0" beside a section name is noise.
-    document.querySelectorAll(".chrome .badge.count, .tabbar .badge.count").forEach(function (el) {
+    // The visible badges. Hidden rather than shown as zero: a "0" beside a section
+    // name is noise.
+    var badges = ".chrome .badge.count, .sidebar .badge.count, .tabbar .badge.count";
+    document.querySelectorAll(badges).forEach(function (el) {
       if (count > 0) {
         el.textContent = String(count);
         el.hidden = false;
@@ -87,6 +92,174 @@
   });
 
   badge();
+
+  // The sidebar: which folders are open, and how much is unread in each.
+  //
+  // Everything here is an addition to something that already works. The links, the
+  // folders and the drawer are markup, and with no script the reader is missing two
+  // things: numbers beside the names, and folders that stay open between pages.
+  var sidebar = (function () {
+    var nav = document.querySelector(".sidebar");
+    var isOpen = false;
+
+    // contains asks whether something happened in the sidebar.
+    function contains(node) {
+      return !!(node && node.closest && node.closest(".sidebar"));
+    }
+
+    // From the toggle event rather than by asking the element, because the event
+    // arrives after the change: when Escape closes the drawer, this still says open
+    // to the key press that did it, whichever of the two the browser does first.
+    function drawerOpen() { return isOpen; }
+
+    if (!nav) return { contains: contains, drawerOpen: drawerOpen };
+
+    // The same width the stylesheet makes the sidebar permanent at.
+    var wide = window.matchMedia ? window.matchMedia("(min-width: 87.5em)") : null;
+
+    // The unread counts, asked for only while there is a sidebar to put them in.
+    //
+    // They are aggregates over the whole archive, so a page on a phone, or one whose
+    // drawer stays shut, never asks. A burst of articles marked read is one request
+    // and not one each: calls within the pause are folded together, and so is
+    // anything that arrives while an answer is on its way.
+    var pauseMs = 400;
+    var timer = null;
+    var asking = false;
+    var again = false;
+
+    function showing() {
+      return isOpen || !!(wide && wide.matches);
+    }
+
+    // write puts one set of counts beside the links they belong to. No answer hides
+    // them all: a missing number says nothing, and an old one says something untrue.
+    function write(attribute, counts) {
+      nav.querySelectorAll("[" + attribute + "]").forEach(function (el) {
+        var count = counts ? counts[el.getAttribute(attribute)] : 0;
+        el.textContent = count > 0 ? String(count) : "";
+        el.hidden = !(count > 0);
+      });
+    }
+
+    function apply(counts) {
+      write("data-count-feed", counts && counts.feeds);
+      write("data-count-category", counts && counts.categories);
+      // The total from the same moment, so that Unread at the top of the sidebar
+      // does not disagree with the feeds underneath it.
+      if (counts) applyUnread(counts.total);
+    }
+
+    function ask() {
+      if (timer) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (!showing()) return;
+      if (asking) {
+        again = true;
+        return;
+      }
+      asking = true;
+
+      // Accept says what this is, which is what gets a session that has ended an
+      // error rather than a redirect to the sign-in page.
+      fetch("/unread-counts", { headers: { Accept: "application/json" } })
+        .then(function (response) {
+          if (!response.ok) throw new Error("unread counts: " + response.status);
+          return response.json();
+        })
+        .then(apply)
+        .catch(function () { apply(null); })
+        .then(function () {
+          asking = false;
+          if (again) {
+            again = false;
+            askSoon();
+          }
+        });
+    }
+
+    function askSoon() {
+      if (timer || !showing()) return;
+      timer = window.setTimeout(ask, pauseMs);
+    }
+
+    nav.addEventListener("toggle", function (event) {
+      isOpen = event.newState === "open";
+      if (isOpen) ask();
+    });
+
+    // The drawer exists only between these two widths. A window dragged wider, or a
+    // tablet turned on its side, leaves that range with the drawer still open: as a
+    // column it could not sit beside the page, and on a phone's width it would be
+    // open and invisible.
+    if (wide) {
+      var phone = window.matchMedia("(max-width: 34rem)");
+      [wide, phone].forEach(function (width) {
+        width.addEventListener("change", function () {
+          if (width.matches && isOpen) nav.hidePopover();
+          if (wide.matches) ask();
+        });
+      });
+    }
+
+    document.body.addEventListener("tome:unread", askSoon);
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") askSoon();
+    });
+
+    // Which folders are open, remembered in this browser.
+    //
+    // Ids and never names: what somebody calls their folders is not something to
+    // leave behind on a shared machine. Every access is guarded, because storage can
+    // be switched off or full, and the only cost of that should be the remembering.
+    var key = "tome:open-categories";
+
+    function remembered() {
+      try {
+        var ids = JSON.parse(window.localStorage.getItem(key) || "[]");
+        return Array.isArray(ids) ? ids.map(String) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function remember(id, open) {
+      // Read again rather than kept, so two tabs do not undo each other.
+      var ids = remembered().filter(function (other) { return other !== id; });
+      if (open) ids.push(id);
+      try {
+        window.localStorage.setItem(key, JSON.stringify(ids));
+      } catch (e) { /* not remembered, and nothing else is lost */ }
+    }
+
+    var openIds = remembered();
+    nav.querySelectorAll("details[data-category]").forEach(function (details) {
+      var id = details.getAttribute("data-category");
+      // Only ever opens. The server has already opened the folder the reader is in,
+      // and having closed it once elsewhere is no reason to hide where they are.
+      if (openIds.indexOf(id) >= 0) details.open = true;
+
+      // The press rather than the toggle event, which also fires for a folder that
+      // was opened by the server or by the line above. Only a choice is remembered.
+      // The press comes before the change it makes, hence the negation.
+      details.querySelector("summary").addEventListener("click", function () {
+        remember(id, !details.open);
+      });
+    });
+
+    ask();
+
+    return { contains: contains, drawerOpen: drawerOpen };
+  })();
+
+  // Whether a touch is the sidebar's and so no gesture of the page's: one that began
+  // there, or any while the drawer lies over the page. A touch keeps the target it
+  // began on, so this answers the same all the way through a drag.
+  function sidebarTouch(event) {
+    return sidebar.drawerOpen() || sidebar.contains(event.target);
+  }
 
   // Follows a link the page has already drawn, so a keyboard shortcut can never
   // navigate somewhere the reader had no visible way to reach.
@@ -344,6 +517,15 @@
       return;
     }
 
+    // Enter on a control in the sidebar, or on the button that opens it, is for that
+    // control. Below, it opens the selected entry and stops the browser acting on it.
+    if (event.key === "Enter" && event.target && event.target.closest &&
+        event.target.closest(".sidebar, .sidebar-open")) return;
+
+    // With the drawer open, Escape closes the drawer, which the browser does by
+    // itself. It must not also leave the article behind it.
+    if (event.key === "Escape" && sidebar.drawerOpen()) return;
+
     switch (event.key) {
       case "j":
       case "ArrowDown":
@@ -465,6 +647,7 @@
 
     document.addEventListener("touchmove", function (event) {
       if (event.touches.length !== 1) return;
+      if (sidebarTouch(event)) return;
 
       var end = endOfList();
       if (!end || !atBottom()) {
@@ -559,6 +742,7 @@
     document.addEventListener("touchstart", function (event) {
       release();
       if (event.touches.length !== 1) return;
+      if (sidebarTouch(event)) return;
       if (!backLink()) return;
       if (insideSidewaysScroller(event.target)) return;
 
@@ -666,6 +850,7 @@
     document.addEventListener("touchstart", function (event) {
       release();
       if (event.touches.length !== 1) return;
+      if (sidebarTouch(event)) return;
       if (!atTop() || !control()) return;
 
       tracking = true;

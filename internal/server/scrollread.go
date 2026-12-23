@@ -97,11 +97,11 @@ func (s *Server) handleMarkScrolledRead(w http.ResponseWriter, r *http.Request) 
 
 	// The fresh total, carried in a header rather than as another swapped fragment.
 	//
-	// The count appears in four places — the document title, the nav badge, the tab
-	// bar badge, and the app icon — and every one of them was rendered at page load
+	// The count appears in five places — the document title, the nav badge, the
+	// sidebar's, the tab bar's, and the app icon — and each was rendered at page load
 	// and then left to drift while somebody read. Sending the number and letting the
 	// page apply it everywhere keeps them from disagreeing with each other, which is
-	// worse than all four being equally stale: two numbers on one screen that do not
+	// worse than all of them being equally stale: two numbers on one screen that do not
 	// match reads as a bug in the count rather than as a page that is out of date.
 	//
 	// HX-Trigger because htmx already parses it into an event, so this needs no new

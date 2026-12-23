@@ -59,8 +59,9 @@
     folder — is a real bucket that has to be selectable *and* distinguishable from "do
     not filter", which one select value cannot express but two hrefs can.
 
-    Every reader this borrows from puts this in a sidebar. There is no sidebar here on
-    purpose, so it sits above the list it narrows.
+    It stays above the list it narrows even though the sidebar links to the same
+    categories. A phone has no sidebar, and this one follows the list: from Everything
+    it leads to a category's whole archive, where the sidebar leads to its unread.
   */}}
   {{with .Categories}}
     <nav class="stream-filter" aria-label="Filter by category">

@@ -71,7 +71,7 @@ func TestImportOPMLUploadSubscribes(t *testing.T) {
 		t.Fatalf("POST /feeds/import = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
 
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 	if !strings.Contains(body, "Subscribed to 2 feeds") {
 		t.Errorf("the page does not report what was imported:\n%s", body)
 	}
@@ -83,7 +83,7 @@ func TestImportOPMLUploadSubscribes(t *testing.T) {
 	}
 
 	// And they are really there, not just rendered from the request.
-	if list := rd.body("/feeds"); !strings.Contains(list, "Example Blog") {
+	if list := rd.main("/feeds"); !strings.Contains(list, "Example Blog") {
 		t.Errorf("the feed list does not contain the imported feed:\n%s", list)
 	}
 }
@@ -102,7 +102,7 @@ func TestImportOPMLUploadIsIdempotent(t *testing.T) {
 		t.Fatalf("the second import = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
 
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 	if !strings.Contains(body, "already subscribed") {
 		t.Errorf("re-importing does not report the feeds as already subscribed:\n%s", body)
 	}
@@ -156,7 +156,7 @@ func TestImportOPMLUploadRejectsNonsense(t *testing.T) {
 			if rec.Code != tt.status {
 				t.Errorf("status = %d, want %d\n%s", rec.Code, tt.status, rec.Body.String())
 			}
-			if body := rec.Body.String(); !strings.Contains(body, tt.says) {
+			if body := mainOf(t, rec.Body.String()); !strings.Contains(body, tt.says) {
 				t.Errorf("the page does not say %q, so the reader is not told what went wrong:\n%s", tt.says, body)
 			}
 		})
@@ -175,7 +175,7 @@ func TestImportOPMLUploadRejectsHugeFiles(t *testing.T) {
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want %d\n%s", rec.Code, http.StatusRequestEntityTooLarge, rec.Body.String())
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "larger than 4MB") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "larger than 4MB") {
 		t.Errorf("the page does not explain the size limit:\n%s", body)
 	}
 }

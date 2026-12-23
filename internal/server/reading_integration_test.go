@@ -61,6 +61,28 @@ func (rd *reader) body(path string) string {
 	return rec.Body.String()
 }
 
+// main is body without the site chrome around it.
+//
+// The sidebar names every category and feed on every page, so a test asking whether
+// *this page* lists one has to look at the page's own content: against the whole
+// document it would find the name whatever the page did.
+func (rd *reader) main(path string) string {
+	rd.t.Helper()
+	return mainOf(rd.t, rd.body(path))
+}
+
+// mainOf returns what is inside a document's main element.
+func mainOf(t *testing.T, doc string) string {
+	t.Helper()
+
+	_, rest, found := strings.Cut(doc, "<main>")
+	content, _, closed := strings.Cut(rest, "</main>")
+	if !found || !closed {
+		t.Fatalf("the document has no complete main element:\n%s", doc)
+	}
+	return content
+}
+
 // readingFixture builds a signed-in reader over the two-user data set, so every
 // test here can also check that the other reader's articles stay invisible.
 func readingFixture(t *testing.T) (*reader, twoReadersHTTP) {

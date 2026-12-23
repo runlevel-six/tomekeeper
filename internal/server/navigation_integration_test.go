@@ -87,7 +87,7 @@ func TestArticlePageLinksBackToTheListItCameFrom(t *testing.T) {
 	} {
 		path := "/articles/" + strconv.FormatInt(int64(tr.aliceOnly), 10) +
 			"?from=" + url.QueryEscape(c.from)
-		body := rd.body(path)
+		body := rd.main(path)
 
 		m := backHref.FindStringSubmatch(body)
 		if m == nil {
