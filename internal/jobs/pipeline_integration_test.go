@@ -199,9 +199,21 @@ func TestFetchAndExtractPipeline(t *testing.T) {
 		// The periodic scheduler picks the article up on its startup run, so
 		// nothing needs to be enqueued by hand — which also proves the
 		// scheduler works.
-		waitFor(t, "the article to be fetched and extracted", func() bool {
-			_, err := s.CurrentContent(ctx, articleID, store.Household())
-			return err == nil
+		//
+		// A body alone is not enough: extraction commits it first and fills in the
+		// article's metadata in a separate statement, so a wait on the body can
+		// return in the gap between them.
+		waitFor(t, "the article to have a body and an author or site name from the page", func() bool {
+			if _, err := s.CurrentContent(ctx, articleID, store.Household()); err != nil {
+				return false
+			}
+			a, err := s.GetArticle(ctx, articleID)
+			return err == nil && (a.Author != "" || a.SiteName != "")
+		}, func() string {
+			_, bodyErr := s.CurrentContent(ctx, articleID, store.Household())
+			a, _ := s.GetArticle(ctx, articleID)
+			return fmt.Sprintf("has_body=%t author=%q site_name=%q fetch_status=%s error=%q",
+				bodyErr == nil, a.Author, a.SiteName, a.FetchStatus, a.FetchError)
 		})
 	})
 
@@ -936,12 +948,21 @@ func TestAPageIsFetchedAgainOnlyWhenAsked(t *testing.T) {
 			t.Fatalf("Insert() = %v", err)
 		}
 
-		waitFor(t, "the first fetch and extraction", func() bool {
-			_, err := s.CurrentContent(ctx, articleID, store.Household())
-			return err == nil
+		// The title as well as the body, because a body alone is not enough:
+		// extraction commits it first and sets the title in a separate statement, so
+		// a wait on the body can return in the gap between them. Observed in CI as
+		// the "did not set a title" failure below, on a page whose title was fine.
+		waitFor(t, "the first extraction to store a body and set a title", func() bool {
+			if _, err := s.CurrentContent(ctx, articleID, store.Household()); err != nil {
+				return false
+			}
+			a, err := s.GetArticle(ctx, articleID)
+			return err == nil && a.Title != ""
 		}, func() string {
+			_, bodyErr := s.CurrentContent(ctx, articleID, store.Household())
 			a, _ := s.GetArticle(ctx, articleID)
-			return fmt.Sprintf("fetches=%d fetch_status=%s error=%q", fetches, a.FetchStatus, a.FetchError)
+			return fmt.Sprintf("has_body=%t title=%q fetches=%d fetch_status=%s error=%q",
+				bodyErr == nil, a.Title, fetches, a.FetchStatus, a.FetchError)
 		})
 
 		before, err := s.GetArticle(ctx, articleID)
