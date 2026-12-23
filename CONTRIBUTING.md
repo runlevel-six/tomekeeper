@@ -42,9 +42,10 @@ task build           # bin/tome
 Requires Go (see `go.mod` for the minimum) and [Task](https://taskfile.dev).
 `task --list` shows every target.
 
-`task test:js` runs the touch gestures in `static/tome.js` against a stub DOM. It is
-node and nothing else — no package.json, no framework, no build step — and it exists
-because those gestures have guards nobody can check by hand.
+`task test:js` runs the touch gestures, the keys and the split view in
+`static/tome.js` against a stub DOM. It is node and nothing else — no package.json, no
+framework, no build step — and it exists because those have guards nobody can check by
+hand.
 
 **Two things about the build and the test suite will mislead you if nobody says
 them out loud:**

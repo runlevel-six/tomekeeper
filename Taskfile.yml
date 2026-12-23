@@ -78,7 +78,7 @@ tasks:
         go test -race -cover -tags '{{.TAGS}}' ./...
 
   test:js:
-    desc: Test the touch gestures in tome.js against a stub DOM (needs node)
+    desc: Test the gestures, keys and split view in tome.js against a stub DOM (needs node)
     cmds:
       # node and nothing else — no package.json, no framework, no build step. The
       # gestures have guards that cannot be checked by hand: whether a sideways drag

@@ -15,6 +15,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
 
+import { splitChecks } from "./split.test.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "..", "static", "tome.js"), "utf8");
 
@@ -722,6 +724,10 @@ const someCounts = { total: 9, feeds: { 7: 5 }, categories: { 4: 6 } };
   check("unreadable storage is ignored", odd.details.open, false);
 }
 
+// --- the list and the article side by side ---------------------------------
+
+await splitChecks(check);
+
 // This block must stay last in the file. Cases appended after it run *after* the
 // report, so the count is short and a failure among them exits zero — which is how
 // eight new checks once ran and reported nothing.
@@ -729,4 +735,4 @@ if (failures > 0) {
   console.error(`\n${failures} of ${checks} checks failed.`);
   process.exit(1);
 }
-console.log(`ok   ${checks} gesture checks passed`);
+console.log(`ok   ${checks} checks passed`);

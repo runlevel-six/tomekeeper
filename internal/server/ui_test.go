@@ -322,3 +322,41 @@ func TestTheSidebarsWidths(t *testing.T) {
 		}
 	}
 }
+
+// Two columns need the width and a script to fill the second, so every rule for them is
+// in a query that asks for both, and tome.js asks the same one. A rule outside it would
+// reach pages that are meant not to change; a query without the scripting half would
+// give a reader with no script an empty column.
+func TestTheSplitIsOnlyWhereThereIsRoomAndAScript(t *testing.T) {
+	read := func(name string) string {
+		body, err := assets.ReadFile("static/" + name)
+		if err != nil {
+			t.Fatalf("reading %s: %v", name, err)
+		}
+		return string(body)
+	}
+	css, js := read("tome.css"), read("tome.js")
+
+	const query = "(min-width: 66em) and (scripting: enabled)"
+	if !strings.Contains(js, `matchMedia("`+query+`")`) {
+		t.Errorf("tome.js does not use the stylesheet's %s", query)
+	}
+
+	// What is left once the query's own blocks are taken out.
+	parts := strings.Split(css, "@media "+query)
+	if len(parts) < 2 {
+		t.Fatalf("the stylesheet has no %s", query)
+	}
+	rest := parts[0]
+	for _, part := range parts[1:] {
+		_, after, _ := strings.Cut(part, "\n}")
+		rest += after
+	}
+	rest = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(rest, "")
+	for _, never := range []string{"66em", "split-view", "list-pane", "article-pane", "list-toggle",
+		"pane-empty", "article-slot", "data-list-hidden"} {
+		if strings.Contains(rest, never) {
+			t.Errorf("the stylesheet uses %s outside %s", never, query)
+		}
+	}
+}

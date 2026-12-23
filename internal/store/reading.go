@@ -112,12 +112,11 @@ type StreamQuery struct {
 	// that window.
 	//
 	// For Neighbors, and for the list drawn beside an article that is already open.
-	// Opening an article marks it read, so
-	// a strictly-unread list rearranges itself under the reader the moment they
-	// start reading it, and "previous article" would walk off the top of a list
-	// that no longer contains anything they have seen. A short window makes the
-	// list stable for the length of a reading session without making the unread
-	// stream itself lie about what is unread.
+	// Opening an article marks it read, so a strictly-unread list rearranges itself
+	// under the reader the moment they start reading it, and "previous article" would
+	// walk off the top of a list that no longer contains anything they have seen. A
+	// short window makes the list stable for the length of a reading session without
+	// making the unread stream itself lie about what is unread.
 	ReadWithin time.Duration
 
 	// SortedBefore, when set, admits only articles whose place in reading order is

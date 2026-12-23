@@ -530,6 +530,8 @@
         listPane.replaceChildren(got.content);
         process(listPane);
         loaded = true;
+        // Coming back to an article's own page: the list as it was left.
+        if (entry && entry.key === entryKey && entry.list) listPane.scrollTop = entry.list;
         if (!open) retitle(listPane.querySelector(".stream"));
         selectOpen();
         scrollMark.reset();
@@ -721,6 +723,11 @@
       draw();
       restore();
       scrollMark.reset();
+
+      // Focus put on the headline has no outline beside a list, and would grow one on
+      // a page that never had it.
+      var heading = slot.querySelector("h1[tabindex]");
+      if (heading && !on()) heading.blur();
     }
 
     function start() {

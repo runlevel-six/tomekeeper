@@ -904,6 +904,7 @@ is there — the same reasoning that makes another reader's article not-found.
 | `POST /mark-read` | Marks everything unread in one list read, then redirects to Unread. Same `from=`. |
 | `POST /mark-read/scrolled` | Marks named articles read after they were scrolled past. `ids=` is a comma-separated list. `409` when the preference is off. |
 | `GET /unread-counts` | Unread articles by feed and by category, as JSON. For the [sidebar](#the-sidebar); see there. |
+| `GET /list?from=` | One list by itself, for the page to put beside an open article. See [the list beside the article](#the-list-beside-the-article). |
 | `POST /articles/{id}/read` | Mark read or unread. `on=true` or `on=false`. |
 | `POST /articles/{id}/star` | Star or unstar. Same form field. |
 | `POST /articles/{id}/keep` | Keep permanently, or stop. Same form field. |
@@ -1470,7 +1471,7 @@ from what a form posted is an open redirect.
 
 ### Touch gestures
 
-Two, both accelerators for a control that is already on the page, and both no-ops
+Three, each an accelerator for a control that is already on the page, and each a no-op
 without JavaScript.
 
 | Gesture | Where | What it does |
@@ -1503,6 +1504,12 @@ and navigate twice.
 A touch that begins in the [sidebar](#the-sidebar) is none of these, and nor is any
 while its drawer is open.
 
+[Beside its list](#the-list-beside-the-article), an article and the list scroll
+separately, and the gestures follow the one the touch began in. Pulling down reloads
+from the top of either. Pulling past the bottom needs a touch in the list, at the
+list's own end. Swiping does nothing while the list is showing, since that is where it
+would lead; with the list hidden it closes the article.
+
 The pull gestures give up if the drag turns into a scroll —
 reading is mostly vertical scrolling, so that is judged on the way rather than at the
 end. A swipe that begins inside something scrollable sideways belongs to that thing:
@@ -1521,7 +1528,8 @@ can reliably reproduce on a phone.
 ### `POST /mark-read/scrolled` — marking read on the way past
 
 Its response carries the reader's fresh unread total in `HX-Trigger`, as
-`{"tome:unread":{"count":N}}`. The count is shown in five places — the document
+`{"tome:unread":{"count":N}}`, as does the answer to marking one article read or
+unread. The count is shown in five places — the document
 title, the nav badge, the sidebar's, the tab bar's, and the installed app's icon — and
 all of them were rendered at page load, so reading by scrolling used to leave every one of them
 wrong until the next navigation. A header rather than another swapped fragment
@@ -1535,7 +1543,8 @@ pressing anything, which is why it is off until a reader turns it on in
 `ids=` is a comma-separated list of article ids the page reports having gone past.
 The response is the affected rows' controls as htmx out-of-band fragments — the same
 partial a click returns — so exactly the rows that changed are redrawn and nothing
-else is. Nothing marked means an empty response.
+else is. Each comes twice, for the row and for the article itself in case it is open
+beside the list, and the page drops the one it has no place for. Nothing marked means an empty response.
 
 | Condition | Result |
 |---|---|
@@ -1546,6 +1555,11 @@ else is. Nothing marked means an empty response.
 | Starred or saved | Never marked. Both mean somebody said the article matters, and scrolling past it is not a decision to be finished with it. |
 | Kept | Marked. Keeping protects the stored body from retention, which says nothing about whether it has been read. |
 | Already read | Not written, so it keeps its original `read_at` — see the bulk mark above for why that matters. |
+
+Only scrolling counts. A row has to have been on screen for the best part of a second
+and then leave over the top of whatever the list scrolls in: the window, or its own
+column. Hiding the list, crossing a width that changes the layout, or turning a tablet
+marks nothing, and starts the time each row has been on screen again.
 
 Which lists ask for it is narrower than which may be marked in bulk: **the unread
 lists only**, meaning Unread and Unread narrowed to a category. Everything, a
@@ -1585,6 +1599,47 @@ Every token has the variable part last, which is why the narrowed unread list is
 `unread-category:{name}` and not `unread:category:{name}`. A category is a folder name
 from somebody else's reader and may contain a colon — "Cooking: BBQ" is a plausible
 folder — so the argument has to be taken whole rather than split.
+
+### The list beside the article
+
+On a screen with room for both, a list keeps its place as a column and the article
+opens next to it.
+
+| Width | What is drawn |
+|---|---|
+| 87.5em and wider (1400px at the default font size) | The [sidebar](#the-sidebar), the list, the article. |
+| Between 66em (1056px) and 87.5em | The list and the article. The sidebar is behind the **Menu** button, and the header leaves out its section links, which the sidebar has. |
+| Narrower than 66em | One at a time: the list is a page, and each article is a page. |
+
+It applies to the lists with a reading order: Unread, Unread narrowed to a category,
+Everything, Starred, Saved, a feed, a category and a tag. Search, Attention, every
+other page, and an article opened from a bare link are one column at every width. So
+is everything with JavaScript off, or in a browser without the `scripting` media
+query, because it is the script that fills the second column.
+
+Nothing opens by itself, since opening an article marks it read. Until one is chosen
+its column says to choose one. An article keeps its own URL, so Back, Forward, a
+bookmark and a new tab work as they do on a narrow screen, and Back returns to where
+each article had been scrolled to. A click with a modifier key held, or with the middle
+button, is left to the browser.
+
+**Hide list**, above the article, gives the article the whole width, and **Show list**
+brings the list back; `l` does the same. Whether it is hidden is remembered in the
+browser's `localStorage`, which holds that and no article, title or list. With no
+article open the list always shows.
+
+The page around the two is not fetched again. The script asks for:
+
+| Request | Answer |
+|---|---|
+| `GET /articles/{id}?from=…&pane=1`, with the `HX-Request` header | The article alone, from the template its page uses, with its row's controls out of band and the unread total in `HX-Trigger`. It marks the article read, as the page does. Without the header this is the page. |
+| `GET /list?from=…` | The list a [token](#navigation-between-lists-and-articles) names, as its page draws it. Asked for by an article opened as a page of its own, once, and never below 66em or while the list is hidden. The unread lists admit articles read in the last 30 minutes, so the open one is there. `404` for an unrecognized token, another reader's feed, `search:` and `attention`. |
+
+Both are `Cache-Control: private, no-store`, and both carry `Tome-Pane: article` or
+`Tome-Pane: list`. The script inserts nothing without that header: an error, a redirect
+or the sign-in page of a session that has ended sends the browser to the article's own
+URL instead. A list that cannot be fetched leaves the article the whole width, and
+**Show list** asks again.
 
 ### The sidebar
 
@@ -1672,6 +1727,7 @@ pages, which want rows rather than a document.
 | `n` | Next article (in the reader) |
 | `p` | Previous article (in the reader) |
 | `u` / `Escape` | Back to the list the article was opened from. With the sidebar drawer open, `Escape` closes that instead. |
+| `l` | Hide or show the list beside an article |
 | `r` | Reload this page |
 | `s` | Star or unstar |
 | `m` | Mark read or unread |
@@ -1681,6 +1737,18 @@ pages, which want rows rather than a document.
 
 Every one of these presses a control the page has already drawn, so a shortcut can
 never reach somewhere there was no visible way to.
+
+With an article open [beside its list](#the-list-beside-the-article), some of them have
+two places to act:
+
+- `j` and `k` move the selection in the list, and `o` or `Enter` opens it. `n` and `p`
+  open the next and previous article next to the list, and the selection follows.
+- `s` and `m` act on the selected entry, or on the open article when no entry is
+  selected or the list is hidden.
+- `↑` and `↓` scroll the article, unless focus is in the list, where they move the
+  selection. An article with no list beside it always scrolls.
+- `u` and `Escape` first show the list if it is hidden. Otherwise they close the
+  article and leave the list where it was.
 
 ### Installed as a web app
 
@@ -1694,6 +1762,7 @@ is why the page draws the navigation it does:
   from it below the threshold so that each is shown once.
 - A **[sidebar](#the-sidebar)** of categories and feeds above that width: a drawer
   behind a button in the header, or permanently beside the page on a wide window.
+- The **[list beside the article](#the-list-beside-the-article)** from 66em.
 - A **reload control** in the header, which is a link to the page itself. There is
   no address bar, no reload button, and no pull-to-refresh in a standalone window.
 - The **unread count leads the `<title>`**, as `(12) Unread — Tomekeeper`, and is
