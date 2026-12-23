@@ -61,7 +61,7 @@ patches:
 #   digest: sha256:...
 images:
   - name: ghcr.io/runlevel-six/tomekeeper
-    newTag: v1.6.1
+    newTag: v1.7.0
 
 # Who to contact about this fetcher.
 #

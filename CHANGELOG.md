@@ -36,20 +36,24 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
-No migration, no extractor change.
+## [v1.7.0] — 2026-12-23
+
+A minor release because it adds a feature: no migration, no extractor change. Change
+the tag and apply.
 
 ### Added
 
 - **A navigation sidebar on screens wider than a phone**: the sections, then your
-  categories with the feeds in each, and what is unread beside every name. From about
-  1400px it stays beside the page, and the header's section links give way to it.
-  Below that it is a drawer behind a **Menu** button in the header. A phone keeps the
-  header and tab bar it had. A category's name opens its unread articles, the arrow
-  beside it shows its feeds, and this browser remembers which categories you left
-  open. It opens and every link works without JavaScript; only the counts need it.
+  categories with the feeds in each, and the number unread beside each category and
+  feed that has any. From about 1400px it stays beside the page, and the header's
+  section links give way to it. Below that it is a drawer behind a **Menu** button in
+  the header. A phone keeps the header and tab bar it had. A category's name opens its
+  unread articles, the arrow beside it shows its feeds, and this browser remembers
+  which categories you left open. It opens and every link works without JavaScript;
+  the counts for each category and feed, and remembering what you left open, need it.
 - `GET /unread-counts`, the unread count of each feed and category as JSON, for the
-  signed-in reader. The sidebar asks for it only while it is showing, so no page got
-  slower to draw.
+  signed-in reader. The sidebar asks for it only while it is showing, and drawing a
+  page does not wait for it.
 
 ### Fixed
 
@@ -1574,7 +1578,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.7.0...HEAD
+[v1.7.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.1...v1.7.0
 [v1.6.1]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.0...v1.6.1
 [v1.6.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...v1.6.0
 [v1.5.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.4.0...v1.5.0
