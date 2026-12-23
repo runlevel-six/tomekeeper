@@ -14,12 +14,17 @@
   marked read on scroll comes back as one response carrying several of these. The
   same template either way, so the controls after an automatic mark are the controls
   the row would have rendered had the page been reloaded.
+
+  An article can be open beside its own row, so there are two of these for one
+  article, with an id each. A response carries both, and the script drops the one
+  whose place is not on the page. data-article and data-read are how it keeps the
+  row dimmed or not to match.
 */}}
 {{define "actions"}}
-<span class="actions" id="actions-{{.ArticleID}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
+<span class="actions" id="{{.ElementID}}" data-article="{{.ArticleID}}" data-read="{{.Read}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
   <form method="post" action="/articles/{{.ArticleID}}/star"
         hx-post="/articles/{{.ArticleID}}/star"
-        hx-target="#actions-{{.ArticleID}}" hx-swap="outerHTML">
+        hx-target="#{{.ElementID}}" hx-swap="outerHTML">
     <input type="hidden" name="on" value="{{if .Starred}}false{{else}}true{{end}}">
     <button type="submit" class="toggle{{if .Starred}} on{{end}}"
             aria-pressed="{{.Starred}}"
@@ -30,7 +35,7 @@
 
   <form method="post" action="/articles/{{.ArticleID}}/keep"
         hx-post="/articles/{{.ArticleID}}/keep"
-        hx-target="#actions-{{.ArticleID}}" hx-swap="outerHTML">
+        hx-target="#{{.ElementID}}" hx-swap="outerHTML">
     <input type="hidden" name="on" value="{{if .Kept}}false{{else}}true{{end}}">
     <button type="submit" class="toggle{{if .Kept}} on{{end}}"
             aria-pressed="{{.Kept}}"
@@ -41,7 +46,7 @@
 
   <form method="post" action="/articles/{{.ArticleID}}/read"
         hx-post="/articles/{{.ArticleID}}/read"
-        hx-target="#actions-{{.ArticleID}}" hx-swap="outerHTML">
+        hx-target="#{{.ElementID}}" hx-swap="outerHTML">
     <input type="hidden" name="on" value="{{if .Read}}false{{else}}true{{end}}">
     <button type="submit" class="toggle{{if .Read}} on{{end}}"
             aria-pressed="{{.Read}}"
@@ -86,15 +91,30 @@
 {{end}}
 
 {{/*
+  What stands above the article on a page that can show it beside its list: the button
+  that hides the list, and what is there before anything is chosen. The script and the
+  stylesheet show each of them only where there are two columns. Given whether an
+  article is open.
+*/}}
+{{define "article-pane-head"}}
+<button class="list-toggle" type="button" aria-controls="list-pane" aria-expanded="true"
+        title="Hide or show the list (l)" hidden>Hide list</button>
+<p class="placeholder pane-empty"{{if .}} hidden{{end}}>Choose an article from the list to read it here.</p>
+{{end}}
+
+{{/*
   The stream rows, separately definable so that paging can return just these.
   The last row carries the hx-get that loads the next page when it scrolls into
   view — infinite scroll without a scroll listener.
+
+  intersect rather than revealed, which asks only about the window: beside an open
+  article the list scrolls inside a column of its own.
 */}}
 {{define "stream-rows"}}
 {{range $i, $item := .Items}}
 <article class="entry{{if $item.Read}} is-read{{end}}" data-article="{{$item.ArticleID}}"
   {{if and $.NextPage (eq (len $.Items) (add $i 1))}}
-    hx-get="{{$.NextPage}}" hx-trigger="revealed" hx-swap="afterend"
+    hx-get="{{$.NextPage}}" hx-trigger="intersect once" hx-swap="afterend"
   {{end}}>
   {{/*
     The picture the article leads with, when it has one and its images have been

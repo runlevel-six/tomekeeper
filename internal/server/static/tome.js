@@ -13,6 +13,7 @@
 //   n       next article (in the reader)
 //   p       previous article (in the reader)
 //   u / esc back to the list the article was opened from
+//   l       hide or show the list beside an article
 //   r       reload this page
 //   s       star or unstar
 //   m       mark read or unread
@@ -261,6 +262,552 @@
     return sidebar.drawerOpen() || sidebar.contains(event.target);
   }
 
+  // The list and the open article, side by side.
+  //
+  // An accelerator like everything else here. Each article link is a link to a page,
+  // and with no script, or on a narrower screen, it is followed as one. Where there is
+  // room for both, the script asks for the article alone, puts it beside the list, and
+  // gives the browser the same address the link had.
+  //
+  // One element holds each half, and `open` says whether there is an article. The
+  // stylesheet draws both halves at the width below; everywhere else the hidden
+  // attribute, which is kept right at every width, leaves the one that matters.
+  var split = (function () {
+    var listPane = document.querySelector(".list-pane");
+    var articlePane = document.querySelector(".article-pane");
+
+    // Nothing to show side by side: search, the settings, an article from a bare link.
+    if (!listPane || !articlePane) {
+      var no = function () { return false; };
+      return {
+        on: no, isOpen: no, beside: no, inList: no, start: function () {},
+        listRendered: function () { return true; },
+        scroller: function () { return null; }
+      };
+    }
+
+    // The whole of the stylesheet's condition and not only its width, so that the two
+    // cannot disagree about whether there are two columns.
+    var wide = window.matchMedia
+      ? window.matchMedia("(min-width: 66em) and (scripting: enabled)") : null;
+
+    var slot = articlePane.querySelector(".article-slot");
+    var button = articlePane.querySelector(".list-toggle");
+    var from = listPane.getAttribute("data-from");
+    var listPath = listPane.getAttribute("data-path");
+
+    var open = !!slot.querySelector(".reader");
+    var loaded = !!listPane.querySelector(".stream");
+    var loading = false;
+    var failed = false;
+
+    function on() { return !!(wide && wide.matches); }
+
+    function here() { return window.location.pathname + window.location.search; }
+
+    function inList(node) {
+      return !!(node && node.closest && node.closest(".list-pane"));
+    }
+
+    // Whether the list is on screen, in either of its places.
+    function listRendered() {
+      return on() ? !(open && (hidden || failed)) : !open;
+    }
+
+    // Whether the reader hid the list, remembered in this browser. Guarded like the
+    // sidebar's folders: without storage it is remembered for as long as the page is.
+    var key = "tome:list-hidden";
+    var hidden = (function () {
+      try {
+        return window.localStorage.getItem(key) === "1";
+      } catch (e) {
+        return false;
+      }
+    })();
+
+    function setHidden(value) {
+      note();
+      hidden = value;
+      // Asking for the list again is also how one that could not be fetched is retried.
+      if (!value) failed = false;
+      try {
+        window.localStorage.setItem(key, value ? "1" : "0");
+      } catch (e) { /* not remembered, and nothing else is lost */ }
+      draw();
+      restore();
+    }
+
+    // draw makes the page match the state above. Everything that changes the state
+    // ends here, so that no combination of the two halves is drawn in two ways.
+    function draw() {
+      var away = open && (hidden || failed);
+      listPane.hidden = open;
+      articlePane.hidden = !open;
+      articlePane.querySelector(".pane-empty").hidden = open;
+      if (away) {
+        document.body.setAttribute("data-list-hidden", "");
+      } else {
+        document.body.removeAttribute("data-list-hidden");
+      }
+
+      // Only a page with two columns has anything to hide, and with nothing open the
+      // list is all there is.
+      button.hidden = !(on() && open);
+      button.setAttribute("aria-expanded", away ? "false" : "true");
+      button.textContent = away ? "Show list" : "Hide list";
+
+      if (on() && !away) fetchList();
+      scrollMark.follow();
+    }
+
+    // --- where the reader was ---
+    //
+    // Hiding the list or crossing the width reflows both halves, and a position in
+    // pixels means nothing afterwards. What was at the top of each is remembered
+    // instead, and put back there. It is noted as the reader scrolls, because by the
+    // time the browser reports a new width the old layout is gone.
+
+    var listPlace = null;
+    var articlePlace = null;
+    var noteTimer = null;
+
+    function listTop() { return on() ? listPane.getBoundingClientRect().top : 0; }
+
+    function note() {
+      if (noteTimer) {
+        window.clearTimeout(noteTimer);
+        noteTimer = null;
+      }
+
+      if (listRendered() && loaded) {
+        listPlace = null;
+        var top = listTop();
+        if ((on() ? listPane.scrollTop : window.scrollY) > 0) {
+          rows().some(function (row) {
+            var box = row.getBoundingClientRect();
+            if (box.bottom <= top) return false;
+            listPlace = { row: row, offset: box.top - top };
+            return true;
+          });
+        }
+      }
+
+      if (open) {
+        articlePlace = { y: window.scrollY };
+        if (window.scrollY > 0 && document.elementFromPoint) {
+          // Whatever is a little below the top edge, and how far through it that is:
+          // a paragraph is taller in a narrower column.
+          var box = slot.getBoundingClientRect();
+          var el = document.elementFromPoint(box.left + box.width / 2, 40);
+          if (el && el !== slot && slot.contains(el)) {
+            var at = el.getBoundingClientRect();
+            articlePlace.el = el;
+            articlePlace.through = (40 - at.top) / (at.height || 1);
+          }
+        }
+      }
+    }
+
+    function noteSoon() {
+      if (noteTimer) window.clearTimeout(noteTimer);
+      noteTimer = window.setTimeout(function () {
+        noteTimer = null;
+        note();
+        if (on() && !arriving) stamp();
+      }, 100);
+    }
+
+    function restore() {
+      if (listRendered() && loaded) {
+        var by = listPlace
+          ? listPlace.row.getBoundingClientRect().top - listTop() - listPlace.offset
+          : null;
+        if (on()) {
+          listPane.scrollTop = by === null ? 0 : listPane.scrollTop + by;
+        } else {
+          window.scrollTo(0, by === null ? 0 : window.scrollY + by);
+        }
+      }
+      if (open && articlePlace) {
+        var y = articlePlace.y;
+        if (articlePlace.el && slot.contains(articlePlace.el)) {
+          var at = articlePlace.el.getBoundingClientRect();
+          y = window.scrollY + at.top + at.height * articlePlace.through - 40;
+        }
+        window.scrollTo(0, y);
+      }
+    }
+
+    // --- history ---
+    //
+    // The browser's own, with the article's own address, and nothing kept in it but
+    // where the reader had scrolled to. htmx can do this too, by writing pages of a
+    // private archive into the browser's storage, which is why it is not asked to.
+
+    var shown = here();
+    // The page this document was served as, when that was the list. It can have an
+    // address other than the list's own: saving a page answers at /save.
+    var served = open ? null : shown;
+    var positions = {};
+    var arriving = null;
+    var ours = false;
+    var entry = remembered();
+    var entryKey = entry ? entry.key : freshKey();
+
+    function remembered() {
+      return (window.history.state && window.history.state.tome) || null;
+    }
+
+    function freshKey() { return String(Math.random()).slice(2); }
+
+    // stamp writes the reader's place onto the entry they are at.
+    function stamp() {
+      window.history.replaceState({
+        tome: {
+          key: entryKey,
+          y: arriving ? arriving.y : window.scrollY,
+          list: listPane.scrollTop
+        }
+      }, "");
+    }
+
+    // From the first article opened here, positions are put back by this script: the
+    // browser would do it at once, before the article it belongs to has arrived.
+    function takeOver() {
+      ours = true;
+      window.history.scrollRestoration = "manual";
+    }
+
+    function push(page) {
+      stamp();
+      takeOver();
+      arriving = null;
+      entryKey = freshKey();
+      window.history.pushState({ tome: { key: entryKey } }, "", page);
+      shown = here();
+    }
+
+    function retitle(el) {
+      if (!el) return;
+      document.title = el.getAttribute("data-title");
+      // Puts the unread count back in front of it.
+      applyUnread(parseInt(document.body.getAttribute("data-unread") || "0", 10));
+    }
+
+    // Reload means what is on screen now, and not what this document was served as.
+    function reloadsHere() {
+      var link = document.querySelector(".chrome .reload");
+      if (link) link.setAttribute("href", here());
+    }
+
+    // --- fetching ---
+
+    // ask fetches half a page. Anything but that half is an error, including a 200:
+    // when the session has ended the answer is the sign-in page.
+    function ask(url, half) {
+      return fetch(url, { headers: { "HX-Request": "true" } }).then(function (response) {
+        if (!response.ok || response.redirected ||
+            response.headers.get("Tome-Pane") !== half) {
+          throw new Error(url + ": " + response.status);
+        }
+        return response.text().then(function (html) {
+          return { response: response, content: parsed(html) };
+        });
+      });
+    }
+
+    function process(el) {
+      if (window.htmx) window.htmx.process(el);
+    }
+
+    // The list is asked for once, when there is first a place on screen for it: never
+    // on a narrow screen, and not while the reader has it hidden.
+    function fetchList() {
+      if (loaded || loading || failed) return;
+      loading = true;
+
+      ask("/list?from=" + encodeURIComponent(from), "list").then(function (got) {
+        listPane.replaceChildren(got.content);
+        process(listPane);
+        loaded = true;
+        if (!open) retitle(listPane.querySelector(".stream"));
+        selectOpen();
+        scrollMark.reset();
+      }).catch(function () {
+        if (loaded) return;
+        failed = true;
+        if (!open) {
+          // Nothing open and no list is an empty page. The list has one of its own.
+          window.location.href = listPath;
+          return;
+        }
+        note();
+        draw();
+        restore();
+      }).then(function () { loading = false; });
+    }
+
+    // Only the last article asked for is shown. The earlier ones may still arrive, and
+    // still say something true: the server marked them read.
+    var latest = 0;
+
+    function load(page, pushes, y) {
+      var turn = ++latest;
+      var url = new URL(page, window.location.href);
+      url.searchParams.set("pane", "1");
+
+      ask(url.pathname + url.search, "article").then(function (got) {
+        var reader = got.content.querySelector(".reader");
+        if (!reader) throw new Error(page + ": no article");
+        applyRowControls(got.content);
+        if (turn !== latest) return;
+
+        note();
+        if (pushes) push(page);
+        slot.replaceChildren(got.content);
+        process(slot);
+        open = true;
+        articlePlace = null;
+        draw();
+
+        retitle(reader);
+        reloadsHere();
+        announce(got.response);
+        selectOpen();
+        window.scrollTo(0, y);
+        arriving = null;
+
+        // Read out by a screen reader, and where the arrow keys scroll from.
+        var heading = reader.querySelector("h1");
+        if (heading) {
+          heading.setAttribute("tabindex", "-1");
+          heading.focus({ preventScroll: true });
+        }
+      }).catch(function () {
+        // The article's own page has whatever there is to say about it.
+        if (turn === latest) window.location.href = page;
+      });
+    }
+
+    // The controls of the row, which came with the article because opening it marked it
+    // read. Taken out of what is about to be inserted whether or not there is a row.
+    function applyRowControls(content) {
+      dimRows(content);
+      content.querySelectorAll("[hx-swap-oob]").forEach(function (el) {
+        var old = document.getElementById(el.id);
+        el.remove();
+        el.removeAttribute("hx-swap-oob");
+        if (!old) return;
+        old.replaceWith(el);
+        process(el);
+      });
+    }
+
+    // The unread total, as the event htmx would have made of the same header.
+    function announce(response) {
+      var detail;
+      try {
+        detail = JSON.parse(response.headers.get("HX-Trigger"))["tome:unread"];
+      } catch (e) {
+        return;
+      }
+      if (detail) document.body.dispatchEvent(new CustomEvent("tome:unread", { detail: detail }));
+    }
+
+    function selectOpen() {
+      var reader = slot.querySelector(".reader");
+      if (!reader) return;
+      var id = reader.getAttribute("data-article");
+      selectRow(rows().filter(function (row) {
+        return row.getAttribute("data-article") === id;
+      })[0]);
+    }
+
+    // clear leaves the list with nothing open.
+    function clear() {
+      latest++;
+      note();
+      open = false;
+      articlePlace = null;
+      slot.replaceChildren();
+      draw();
+      restore();
+      arriving = null;
+      if (on()) window.scrollTo(0, 0);
+
+      retitle(listPane.querySelector(".stream"));
+      reloadsHere();
+
+      // Focus was in the article that has gone.
+      var row = current();
+      var link = row && row.querySelector("h2 a");
+      if (link) link.focus({ preventScroll: true });
+    }
+
+    function close() {
+      push(listPath);
+      clear();
+    }
+
+    // back is what u and Escape do: first the list, if it is out of sight, and then
+    // out of the article. Reports false when the link to the list has to be followed.
+    function back() {
+      if (failed) return false;
+      if (hidden) {
+        setHidden(false);
+      } else {
+        close();
+      }
+      return true;
+    }
+
+    // Whether an address is an article in this page's own list.
+    function isArticle(page) {
+      var url = new URL(page, window.location.href);
+      return /^\/articles\/\d+$/.test(url.pathname) && url.searchParams.get("from") === from;
+    }
+
+    function onPopState(event) {
+      var state = (event.state && event.state.tome) || null;
+      var page = here();
+      entryKey = state ? state.key : freshKey();
+      var y = entryKey in positions ? positions[entryKey] : state && state.y;
+
+      if (page === shown) {
+        // A link within the article, to a footnote or back from one.
+        if (state && typeof y === "number") window.scrollTo(0, y);
+        if (!state) window.history.replaceState({ tome: { key: entryKey } }, "");
+        return;
+      }
+
+      shown = page;
+      arriving = { y: y || 0 };
+      if (isArticle(page)) {
+        load(page, false, arriving.y);
+      } else if ((page === served || page === listPath) && (loaded || on())) {
+        clear();
+      } else {
+        window.location.reload();
+      }
+    }
+
+    // A plain click on a link to an article, or on the way back to the list. Anything
+    // held down with it, and any other button, asks the browser for something else.
+    function onClick(event) {
+      if (!on() || event.defaultPrevented || event.button) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+
+      var link = event.target.closest ? event.target.closest("a[href]") : null;
+      if (!link || (link.target && link.target !== "_self")) return;
+      var page = link.getAttribute("href");
+
+      if (link.closest(".entry") || link.closest(".reader-nav")) {
+        if (isArticle(page)) {
+          event.preventDefault();
+          load(page, page !== here(), 0);
+        } else if (link.getAttribute("rel") === "up" && (loaded || loading)) {
+          event.preventDefault();
+          close();
+        }
+      }
+    }
+
+    // The width was crossed, one way or the other.
+    function onCross() {
+      if (noteTimer) {
+        window.clearTimeout(noteTimer);
+        noteTimer = null;
+      }
+      draw();
+      restore();
+      scrollMark.reset();
+    }
+
+    function start() {
+      button.addEventListener("click", function () { setHidden(listRendered()); });
+      document.addEventListener("click", onClick);
+      window.addEventListener("popstate", onPopState);
+      if (wide) wide.addEventListener("change", onCross);
+
+      window.addEventListener("scroll", function () {
+        if (!arriving) positions[entryKey] = window.scrollY;
+        noteSoon();
+      }, { passive: true });
+      listPane.addEventListener("scroll", noteSoon, { passive: true });
+
+      // Leaving for another document hands the position back to the browser, which
+      // knows better than this when a page is ready to be scrolled. Coming back can
+      // mean this same document, still as it was.
+      window.addEventListener("pagehide", function () {
+        if (ours) window.history.scrollRestoration = "auto";
+      });
+      window.addEventListener("pageshow", function (event) {
+        if (ours && event.persisted) takeOver();
+      });
+
+      draw();
+      if (entry && on()) {
+        if (loaded && entry.list) listPane.scrollTop = entry.list;
+        if (entry.y && window.history.scrollRestoration === "manual") window.scrollTo(0, entry.y);
+      }
+    }
+
+    return {
+      on: on,
+      isOpen: function () { return open; },
+      listRendered: listRendered,
+      inList: inList,
+      // Both on screen at once.
+      beside: function () { return on() && open && listRendered(); },
+      // The element the list scrolls in, or null while that is the document.
+      scroller: function () { return on() ? listPane : null; },
+      toggle: function () { setHidden(listRendered()); },
+      back: back,
+      start: start
+    };
+  })();
+
+  // The controls in a response say whether their article is read, and its row in the
+  // list is dimmed to match whichever set was pressed.
+  function dimRows(content) {
+    content.querySelectorAll(".actions[data-read]").forEach(function (el) {
+      var id = el.getAttribute("data-article");
+      var read = el.getAttribute("data-read") === "true";
+      rows().forEach(function (row) {
+        if (row.getAttribute("data-article") !== id) return;
+        if (read) {
+          row.classList.add("is-read");
+        } else {
+          row.classList.remove("is-read");
+        }
+      });
+      if (!read) scrollMark.spare(id);
+    });
+  }
+
+  function parsed(html) {
+    var template = document.createElement("template");
+    template.innerHTML = html;
+    return template.content;
+  }
+
+  // A response that changes an article carries its controls twice, for its row and for
+  // the article itself, and usually only one of those is on the page. htmx reports the
+  // other as an error, so it is taken out before htmx sees it.
+  document.body.addEventListener("htmx:beforeSwap", function (event) {
+    var detail = event.detail;
+    if (!detail || !detail.shouldSwap) return;
+    if (String(detail.serverResponse).indexOf("hx-swap-oob") < 0) return;
+
+    var content = parsed(detail.serverResponse);
+    dimRows(content);
+    var kept = "";
+    Array.prototype.slice.call(content.children).forEach(function (el) {
+      if (!el.hasAttribute("hx-swap-oob") || document.getElementById(el.id)) kept += el.outerHTML;
+    });
+    detail.serverResponse = kept;
+  });
+
   // Follows a link the page has already drawn, so a keyboard shortcut can never
   // navigate somewhere the reader had no visible way to reach.
   function follow(selector) {
@@ -272,8 +819,32 @@
     return false;
   }
 
-  function entries() {
+  // Every row of the list, whether or not the list is on screen.
+  function rows() {
     return Array.prototype.slice.call(document.querySelectorAll(".entry"));
+  }
+
+  // The rows there are to move among: none, while the list is out of sight.
+  function entries() {
+    return split.listRendered() ? rows() : [];
+  }
+
+  // selectRow marks one row, or none: an article can be open that the list has not
+  // loaded, and leaving the last one marked would say something untrue.
+  function selectRow(row) {
+    rows().forEach(function (el, index) {
+      el.classList.remove("is-selected");
+      if (el === row) selected = index;
+    });
+    if (!row) {
+      selected = -1;
+      return;
+    }
+    row.classList.add("is-selected");
+
+    // Keep the selection visible without yanking the page around when it already
+    // is: nearest scrolls only as far as it must.
+    row.scrollIntoView({ block: "nearest" });
   }
 
   function select(index) {
@@ -285,17 +856,7 @@
     if (index < 0) index = 0;
     if (index >= all.length) index = all.length - 1;
 
-    all.forEach(function (el) {
-      el.classList.remove("is-selected");
-    });
-
-    var el = all[index];
-    el.classList.add("is-selected");
-    selected = index;
-
-    // Keep the selection visible without yanking the page around when it already
-    // is: nearest scrolls only as far as it must.
-    el.scrollIntoView({ block: "nearest" });
+    selectRow(all[index]);
   }
 
   function current() {
@@ -311,7 +872,8 @@
     if (link) link.click();
   }
 
-  // Clicks the toggle inside the selected entry, or the one on an article page.
+  // Clicks the toggle inside the selected entry, or the open article's when no entry
+  // is selected.
   // Going through the button rather than issuing a request means htmx swaps the
   // control exactly as it would on a click, and the page needs no separate code
   // path for keyboard-driven changes.
@@ -340,7 +902,14 @@
   //
   // **Leaving upwards, not merely leaving.** Scrolling back down past something you
   // had scrolled up to re-read must not mark it, so the exit is checked against the
-  // top edge of the viewport.
+  // top edge of whatever the list scrolls in: the window, or a column of its own
+  // beside an article.
+  //
+  // **Scrolling, and nothing else.** Hiding the list takes every row off the screen at
+  // once, and turning a tablet moves them all, and neither means the reader got to the
+  // end of anything. A row that is not drawn is never counted as passed, and the time
+  // each row has been on screen starts again whenever the list is hidden, shown, given
+  // another scroller or laid out at another width.
   //
   // **One request for many rows.** A reader clearing a morning's backlog would
   // otherwise open fifty connections, one per row, each waiting on the last. These
@@ -351,8 +920,15 @@
   // articles are refused there, and the preference is re-read on every request — so
   // nothing here needs to know those rules or be trusted to apply them.
   var scrollMark = (function () {
-    var list = document.querySelector(".stream[data-mark-on-scroll]");
-    if (!list || !window.IntersectionObserver) return null;
+    if (!window.IntersectionObserver) {
+      var nothing = function () {};
+      return { passed: nothing, spare: nothing, reset: nothing, follow: nothing };
+    }
+
+    // Looked for each time, because a list can arrive after the page did.
+    function list() {
+      return document.querySelector(".stream[data-mark-on-scroll]");
+    }
 
     // Long enough that a row scrolled past on the way somewhere else is not
     // "read", short enough that a reader skimming headlines is not fighting it.
@@ -371,7 +947,12 @@
     var timer = null;
     var on = true;
 
-    var observer = new IntersectionObserver(function (records) {
+    var observer = null;
+    var watching = null;       // the scroller being watched, or false for none
+
+    function observed(records, from) {
+      // Reports made before the last reset are about a layout that has gone.
+      if (from !== observer) return;
       records.forEach(function (record) {
         if (record.isIntersecting) {
           if (!seen.has(record.target)) seen.set(record.target, performance.now());
@@ -381,18 +962,48 @@
         var since = seen.get(record.target);
         if (since === undefined) return;                       // never on screen
         if (performance.now() - since < dwellMs) return;        // glanced past
+
         // boundingClientRect is the geometry at the moment of the report, so this
-        // asks the question that matters: did it leave over the top?
-        if (record.boundingClientRect.bottom > 0) return;       // left downwards
+        // asks the question that matters: did it leave over the top? A row that is not
+        // drawn at all reports zeros, which would otherwise look like exactly that.
+        var box = record.boundingClientRect;
+        if (box.width === 0 && box.height === 0) {              // hidden, not passed
+          seen.delete(record.target);
+          return;
+        }
+        var top = record.rootBounds ? record.rootBounds.top : 0;
+        if (box.bottom > top) return;                           // left downwards
 
         passed(record.target);
       });
-    });
+    }
+
+    // reset forgets how long each row has been on screen and starts watching again,
+    // in whichever scroller the list is in now.
+    function reset() {
+      if (!on) return;
+      if (observer) observer.disconnect();
+      observer = null;
+      seen.clear();
+      watching = split.listRendered() ? split.scroller() : false;
+      if (watching === false || !list()) return;
+      observer = new IntersectionObserver(observed, { root: watching });
+      watch();
+    }
+
+    // follow is reset, but only if the list has moved.
+    function follow() {
+      if (watching !== (split.listRendered() ? split.scroller() : false)) reset();
+    }
+
+    // spare leaves one article out of this from here on. For one the reader has just
+    // marked unread: that was a decision, and scrolling is not.
+    function spare(id) { claimed.add(id); }
 
     // passed reports one row as finished with. Also called by the keyboard, where
     // moving the selection down past an entry means the same thing.
     function passed(entry) {
-      if (!on || !entry) return;
+      if (!on || !entry || !list()) return;
 
       var id = entry.getAttribute("data-article");
       if (!id || claimed.has(id)) return;
@@ -402,7 +1013,7 @@
 
       claimed.add(id);
       pending.push(id);
-      observer.unobserve(entry);
+      if (observer) observer.unobserve(entry);
 
       // Dimmed here rather than waiting for the response, because the reader is
       // still scrolling and the row is the feedback. Only the class: the controls
@@ -441,7 +1052,7 @@
       // this does not redraw any buttons itself.
       if (window.htmx) {
         window.htmx
-          .ajax("POST", "/mark-read/scrolled", { source: list, swap: "none", values: { ids: ids } })
+          .ajax("POST", "/mark-read/scrolled", { source: list(), swap: "none", values: { ids: ids } })
           .catch(stop);
         return;
       }
@@ -462,22 +1073,29 @@
     function stop() {
       on = false;
       pending.length = 0;
-      observer.disconnect();
+      if (observer) observer.disconnect();
     }
 
     // watch picks up rows, including the ones infinite scroll appends later.
     function watch() {
-      if (!on) return;
+      if (!on || !observer) return;
       entries().forEach(function (entry) {
-        if (entry.hasAttribute("data-watched")) return;
-        entry.setAttribute("data-watched", "");
         if (entry.classList.contains("is-read")) return;
-        observer.observe(entry);
+        if (claimed.has(entry.getAttribute("data-article"))) return;
+        observer.observe(entry);    // a second time is no change
       });
     }
 
-    watch();
     document.body.addEventListener("htmx:afterSettle", watch);
+
+    // A new width is a new layout, whichever side of the split it falls on. A new
+    // height alone is a phone's browser putting its address bar away.
+    var width = window.innerWidth;
+    window.addEventListener("resize", function () {
+      if (window.innerWidth === width) return;
+      width = window.innerWidth;
+      reset();
+    });
 
     // Both events, because neither is reliable alone: pagehide is what fires on a
     // navigation, and visibilitychange is what fires when a phone's browser is
@@ -487,8 +1105,12 @@
       if (document.visibilityState === "hidden") send(true);
     });
 
-    return { passed: passed };
+    return { passed: passed, spare: spare, reset: reset, follow: follow };
   })();
+
+  // After both, because each asks the other where the list is.
+  scrollMark.reset();
+  split.start();
 
   function typing(el) {
     if (!el) return false;
@@ -522,6 +1144,20 @@
     if (event.key === "Enter" && event.target && event.target.closest &&
         event.target.closest(".sidebar, .sidebar-open")) return;
 
+    // The same beside an article, where there are controls on both sides and focus is
+    // often on one. A headline in the list is left out: Enter there opens it.
+    if (event.key === "Enter" && split.on() && event.target && event.target.closest) {
+      var control = event.target.closest("a, button, summary");
+      if (control && !(control.tagName === "A" && control.closest(".entry") && current())) return;
+    }
+
+    // The arrows are the list's when it has something to move among and the reader is
+    // in it. Otherwise they scroll, which the browser does.
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      if (entries().length === 0) return;
+      if (split.isOpen() && !split.inList(event.target)) return;
+    }
+
     // With the drawer open, Escape closes the drawer, which the browser does by
     // itself. It must not also leave the article behind it.
     if (event.key === "Escape" && sidebar.drawerOpen()) return;
@@ -535,7 +1171,7 @@
         // bottom must not keep marking the row it cannot leave.
         var leaving = current();
         select(selected + 1);
-        if (scrollMark && leaving && current() !== leaving) scrollMark.passed(leaving);
+        if (leaving && current() !== leaving) scrollMark.passed(leaving);
         break;
       case "k":
       case "ArrowUp":
@@ -567,7 +1203,19 @@
         break;
       case "u":
       case "Escape":
+        // Beside its list the article is closed rather than left.
+        if (split.on() && split.isOpen() && split.back()) {
+          event.preventDefault();
+          break;
+        }
         if (follow(".reader-nav a[rel='up']")) event.preventDefault();
+        break;
+
+      case "l":
+        if (split.on() && split.isOpen()) {
+          event.preventDefault();
+          split.toggle();
+        }
         break;
 
       // Reload, because an installed app has no reload button. The control is on
@@ -619,12 +1267,15 @@
     var distance = 0;
 
     function endOfList() {
+      if (!split.listRendered()) return null;
       return document.querySelector(".stream-end[data-pull-to-mark]");
     }
 
-    // atBottom asks the document, not the element: the gesture is about having run
+    // atBottom asks the scroller, not the element: the gesture is about having run
     // out of list, and a short list can be at its end without ever scrolling.
     function atBottom() {
+      var pane = split.scroller();
+      if (pane) return pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2;
       var doc = document.documentElement;
       var scrolled = window.scrollY + window.innerHeight;
       return scrolled >= doc.scrollHeight - 2;
@@ -648,6 +1299,8 @@
     document.addEventListener("touchmove", function (event) {
       if (event.touches.length !== 1) return;
       if (sidebarTouch(event)) return;
+      // The end of the article beside the list is not the end of the list.
+      if (split.on() && !split.inList(event.target)) return;
 
       var end = endOfList();
       if (!end || !atBottom()) {
@@ -743,6 +1396,8 @@
       release();
       if (event.touches.length !== 1) return;
       if (sidebarTouch(event)) return;
+      // Back to a list that is already on screen is not somewhere to go.
+      if (split.beside()) return;
       if (!backLink()) return;
       if (insideSidewaysScroller(event.target)) return;
 
@@ -832,7 +1487,10 @@
       return document.querySelector(".chrome .reload");
     }
 
-    function atTop() {
+    // Of whichever the touch began in: beside an article the list scrolls by itself,
+    // and dragging it down while the article is at its top is ordinary scrolling.
+    function atTop(event) {
+      if (split.on() && split.inList(event.target)) return split.scroller().scrollTop <= 0;
       return window.scrollY <= 0;
     }
 
@@ -851,7 +1509,7 @@
       release();
       if (event.touches.length !== 1) return;
       if (sidebarTouch(event)) return;
-      if (!atTop() || !control()) return;
+      if (!atTop(event) || !control()) return;
 
       tracking = true;
       startY = event.touches[0].clientY;

@@ -111,7 +111,8 @@ type StreamQuery struct {
 	// ReadWithin, when set alongside UnreadOnly, also admits articles read within
 	// that window.
 	//
-	// This exists for one caller: Neighbors. Opening an article marks it read, so
+	// For Neighbors, and for the list drawn beside an article that is already open.
+	// Opening an article marks it read, so
 	// a strictly-unread list rearranges itself under the reader the moment they
 	// start reading it, and "previous article" would walk off the top of a list
 	// that no longer contains anything they have seen. A short window makes the

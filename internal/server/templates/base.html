@@ -76,7 +76,7 @@
   security policy has no 'unsafe-inline' and is not going to acquire one for a
   number.
 */}}
-<body{{if .User}} class="with-sidebar" data-unread="{{.Unread}}"{{end}}>
+<body{{if .User}} class="with-sidebar{{if .Split}} split-view{{end}}" data-unread="{{.Unread}}"{{end}}>
 {{if .User}}
   <header class="chrome">
     <a class="brand" href="/">{{template "mark"}}<span>Tomekeeper</span></a>

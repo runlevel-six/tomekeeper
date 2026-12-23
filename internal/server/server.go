@@ -309,6 +309,10 @@ func (s *Server) mountWeb(mux *http.ServeMux) {
 	// by a page that is showing one.
 	mux.HandleFunc("GET /unread-counts", s.requireUser(s.handleUnreadCounts))
 
+	// One list by itself, for the script to put beside an article that was opened as
+	// a page of its own.
+	mux.HandleFunc("GET /list", s.requireUser(s.handleListPane))
+
 	mux.HandleFunc("POST /articles/{id}/read", s.requireUser(s.handleToggleRead))
 	mux.HandleFunc("POST /articles/{id}/star", s.requireUser(s.handleToggleStar))
 	mux.HandleFunc("POST /articles/{id}/keep", s.requireUser(s.handleToggleKept))

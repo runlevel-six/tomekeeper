@@ -94,6 +94,14 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 func (s *Server) renderSaved(w http.ResponseWriter, r *http.Request, status int,
 	saved *savedOutcome, library *libraryOutcome,
 ) {
+	s.drawSaved(w, r, status, saved, library, false)
+}
+
+// drawSaved is renderSaved, or with pane the list by itself, to go beside an article
+// that is already open. See split.go.
+func (s *Server) drawSaved(w http.ResponseWriter, r *http.Request, status int,
+	saved *savedOutcome, library *libraryOutcome, pane bool,
+) {
 	userID := signedInUser(r)
 
 	// The list itself is defined once, in streams.go, so that the reading list and
@@ -120,9 +128,9 @@ func (s *Server) renderSaved(w http.ResponseWriter, r *http.Request, status int,
 	}
 
 	// Rows for infinite scroll, which have no chrome to draw. See fragmentPageData.
-	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
+	fragment := !pane && isHTMX(r) && r.URL.Query().Get("before") != ""
 	var chrome pageData
-	if fragment {
+	if fragment || pane {
 		chrome = s.fragmentPageData(r, spec.Nav)
 	} else {
 		chrome = s.listPageData(r, spec)
@@ -147,6 +155,10 @@ func (s *Server) renderSaved(w http.ResponseWriter, r *http.Request, status int,
 
 	if fragment {
 		s.renderFragment(w, http.StatusOK, "stream-rows", page.streamPage)
+		return
+	}
+	if pane {
+		s.renderPane(w, "list", "saved", "list", page)
 		return
 	}
 	s.render(w, status, "saved", page)

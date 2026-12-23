@@ -109,28 +109,37 @@ func (s *Server) handleMarkScrolledRead(w http.ResponseWriter, r *http.Request) 
 	//
 	// A failure costs the update and not the request: the rows were marked, and the
 	// numbers correct themselves on the next page load as they always did.
-	if total, err := s.store.UnreadTotal(r.Context(), userID); err != nil {
-		s.log.Warn("counting unread after a scrolled mark failed", "error", err)
-	} else {
-		w.Header().Set("HX-Trigger",
-			fmt.Sprintf(`{"tome:unread":{"count":%d}}`, total))
-	}
+	s.sendUnreadTotal(w, r)
 
-	items := make([]any, 0, len(marked))
+	items := make([]any, 0, 2*len(marked))
 	for _, m := range marked {
 		// Starred is false by construction — the query cannot mark a starred article
 		// — and Kept comes back from the write, so every field of the shared partial
 		// is filled from what the database now holds rather than from what this
 		// request happened to change.
-		items = append(items, actions{
+		row := actions{
 			ArticleID: m.ArticleID,
 			Read:      true,
 			Starred:   false,
 			Kept:      m.Kept,
 			OOB:       true,
-		})
+		}
+		// And the article's own controls, in case one of these is open beside the
+		// list: marked unread there, say, and then scrolled past here.
+		items = append(items, row, row.counterpart())
 	}
 	s.renderFragmentList(w, http.StatusOK, "actions", items)
+}
+
+// sendUnreadTotal puts the reader's fresh unread total in a response header, as the
+// event the page's script listens for. For every response that changes it.
+func (s *Server) sendUnreadTotal(w http.ResponseWriter, r *http.Request) {
+	total, err := s.store.UnreadTotal(r.Context(), signedInUser(r))
+	if err != nil {
+		s.log.Warn("counting unread after a mark failed", "error", err)
+		return
+	}
+	w.Header().Set("HX-Trigger", fmt.Sprintf(`{"tome:unread":{"count":%d}}`, total))
 }
 
 // parseArticleIDs reads the comma-separated ids one flush carries.

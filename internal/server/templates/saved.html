@@ -1,7 +1,23 @@
 {{define "title"}}Saved — Tomekeeper{{end}}
 
 {{define "content"}}
-<div class="stream" id="stream" data-keyboard="stream">
+{{/* Arranged as stream.html is; the comment there says why. */}}
+{{with .Split}}
+<div class="list-pane" id="list-pane" data-from="{{.From}}" data-path="{{.Path}}">
+{{end}}
+{{template "list" .}}
+{{if .Split}}
+</div>
+<div class="article-pane" id="article-pane" hidden>
+  {{template "article-pane-head" false}}
+  <div class="article-slot"></div>
+</div>
+{{end}}
+{{end}}
+
+{{/* The list by itself, which is also what goes beside an article opened on its own. */}}
+{{define "list"}}
+<div class="stream" id="stream" data-keyboard="stream" data-title="{{template "title" .}}">
   <h1>{{.Heading}}</h1>
 
   <form class="save-box" method="post" action="/save">
