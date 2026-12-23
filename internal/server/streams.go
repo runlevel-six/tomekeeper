@@ -194,7 +194,7 @@ func categoryPillsFor(spec streamSpec, names []string) []categoryPill {
 	for _, name := range names {
 		href := categoryPath(name)
 		if unread {
-			href = "/?" + url.Values{"category": {name}}.Encode()
+			href = unreadCategoryPath(name)
 		}
 		pills = append(pills, categoryPill{
 			Label:   categoryHeading(name),
@@ -229,6 +229,16 @@ func categoryHeading(name string) string {
 // meets a proxy. As a parameter it is just a string.
 func categoryPath(name string) string {
 	return "/categories?" + url.Values{"name": {name}}.Encode()
+}
+
+// unreadCategoryPath is where the unread list narrowed to one category lives.
+func unreadCategoryPath(name string) string {
+	return "/?" + url.Values{"category": {name}}.Encode()
+}
+
+// feedPath is where one feed's stream lives.
+func feedPath(id store.FeedID) string {
+	return "/feeds/" + strconv.FormatInt(int64(id), 10)
 }
 
 // streamSpecFor resolves a token to the list it names.
@@ -330,7 +340,7 @@ func (s *Server) unreadCategorySpec(name string) streamSpec {
 	return streamSpec{
 		Token: streamUnreadCategory + name, Nav: "unread",
 		Heading: unreadCategoryHeading(name),
-		Path:    "/?" + url.Values{"category": {name}}.Encode(),
+		Path:    unreadCategoryPath(name),
 		Empty: "Nothing unread from the feeds in this category. Everything they have " +
 			"carried is still in the archive, under Categories.",
 		Query:          store.StreamQuery{UnreadOnly: true, Category: name, Categorized: true},
@@ -384,7 +394,7 @@ func (s *Server) savedSpec() streamSpec {
 func (s *Server) feedSpec(feed store.Feed) streamSpec {
 	return streamSpec{
 		Token: feedStream(feed.ID), Nav: "feeds", Heading: feed.Title,
-		Path:     "/feeds/" + strconv.FormatInt(int64(feed.ID), 10),
+		Path:     feedPath(feed.ID),
 		Empty:    "Nothing stored from this feed yet.",
 		Query:    store.StreamQuery{FeedID: feed.ID},
 		Ordered:  true,

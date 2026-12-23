@@ -76,32 +76,29 @@
   security policy has no 'unsafe-inline' and is not going to acquire one for a
   number.
 */}}
-<body{{if .User}} data-unread="{{.Unread}}"{{end}}>
+<body{{if .User}} class="with-sidebar" data-unread="{{.Unread}}"{{end}}>
 {{if .User}}
   <header class="chrome">
     <a class="brand" href="/">{{template "mark"}}<span>Tomekeeper</span></a>
 
     {{/*
+      Opens the sidebar where there is no room to keep it beside the page. The
+      popover attributes do it with no script at all: opening, closing, Escape and
+      a press anywhere else are the browser's own.
+    */}}
+    <button class="sidebar-open" type="button" popovertarget="sidebar">
+      <span aria-hidden="true">☰</span> Menu
+    </button>
+
+    {{/*
       Every section, in one nav, marked up as primary or secondary. On a narrow
       screen the primary five move to the tab bar at the foot of the page and are
-      hidden here, so each link exists once in the document at any width — a
-      second copy would be a second thing to keep in step, and a screen reader
-      would read the whole menu twice.
+      hidden here; on a wide one the whole row is hidden, because the sidebar
+      beside the page carries the same links. Hidden rather than repeated, so a
+      screen reader does not read the whole menu twice.
     */}}
     <nav class="sections">
-      <a class="primary" href="/"{{if eq .Nav "unread"}} aria-current="page"{{end}}>Unread{{if .Unread}} <span class="badge count">{{.Unread}}</span>{{end}}</a>
-      <a class="primary" href="/categories"{{if eq .Nav "categories"}} aria-current="page"{{end}}>Categories</a>
-      <a class="secondary" href="/all"{{if eq .Nav "all"}} aria-current="page"{{end}}>Everything</a>
-      <a class="primary" href="/starred"{{if eq .Nav "starred"}} aria-current="page"{{end}}>Starred</a>
-      <a class="primary" href="/saved"{{if eq .Nav "saved"}} aria-current="page"{{end}}>Saved</a>
-      <a class="primary" href="/search"{{if eq .Nav "search"}} aria-current="page"{{end}}>Search</a>
-      <a class="secondary" href="/feeds"{{if eq .Nav "feeds"}} aria-current="page"{{end}}>Feeds</a>
-      <a class="secondary" href="/attention"{{if eq .Nav "attention"}} aria-current="page"{{end}}>Attention</a>
-      <a class="secondary" href="/domain-rules"{{if eq .Nav "domain-rules"}} aria-current="page"{{end}}>Rules</a>
-      {{if .IsAdmin}}
-        <a class="secondary" href="/users"{{if eq .Nav "users"}} aria-current="page"{{end}}>Accounts</a>
-      {{end}}
-      <a class="secondary" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>
+      {{template "section-links" .}}
     </nav>
 
     <div class="chrome-tools">
@@ -122,6 +119,7 @@
       </form>
     </div>
   </header>
+  {{template "sidebar" .}}
 {{end}}
 <main>
 {{block "content" .}}{{end}}
@@ -153,3 +151,67 @@
 {{end}}
 </body>
 </html>{{end}}
+
+{{/*
+  The sections, once, for the header and the sidebar both, so the two cannot come
+  to list different things. The count is drawn hidden at zero rather than left out:
+  the script can then show it when something new arrives.
+*/}}
+{{define "section-links"}}<a class="primary" href="/"{{if eq .Nav "unread"}} aria-current="page"{{end}}>Unread <span class="badge count"{{if not .Unread}} hidden{{end}}>{{.Unread}}</span></a>
+  <a class="primary" href="/categories"{{if eq .Nav "categories"}} aria-current="page"{{end}}>Categories</a>
+  <a class="secondary" href="/all"{{if eq .Nav "all"}} aria-current="page"{{end}}>Everything</a>
+  <a class="primary" href="/starred"{{if eq .Nav "starred"}} aria-current="page"{{end}}>Starred</a>
+  <a class="primary" href="/saved"{{if eq .Nav "saved"}} aria-current="page"{{end}}>Saved</a>
+  <a class="primary" href="/search"{{if eq .Nav "search"}} aria-current="page"{{end}}>Search</a>
+  <a class="secondary" href="/feeds"{{if eq .Nav "feeds"}} aria-current="page"{{end}}>Feeds</a>
+  <a class="secondary" href="/attention"{{if eq .Nav "attention"}} aria-current="page"{{end}}>Attention</a>
+  <a class="secondary" href="/domain-rules"{{if eq .Nav "domain-rules"}} aria-current="page"{{end}}>Rules</a>
+  {{if .IsAdmin}}
+    <a class="secondary" href="/users"{{if eq .Nav "users"}} aria-current="page"{{end}}>Accounts</a>
+  {{end}}
+  <a class="secondary" href="/settings"{{if eq .Nav "settings"}} aria-current="page"{{end}}>Settings</a>{{end}}
+
+{{/*
+  The sidebar: the sections, then the reader's categories with their feeds.
+
+  One element for both of its shapes. The stylesheet draws it as a column beside
+  the page on a wide window, and leaves it to the popover attribute as a drawer on
+  a narrower one.
+
+  A category is a link and, next to it, a details element whose summary is only the
+  arrow. The link is not inside the summary because that would be one control
+  inside another: a press on the name would have two meanings, and a screen reader
+  would announce one of them.
+
+  The counts are empty here and filled in by tome.js. They carry a class of their
+  own and not "badge count", which means the reader's whole total wherever it
+  appears.
+*/}}
+{{define "sidebar"}}
+<nav class="sidebar" id="sidebar" popover aria-label="Sections and feeds">
+  {{template "section-links" .}}
+  {{with .Sidebar}}
+    <ul class="sidebar-categories">
+      {{range .}}
+        <li class="sidebar-category">
+          <a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}><span class="sidebar-name">{{.Heading}}</span>
+            <span class="sidebar-count" data-count-category="{{.ID}}" hidden></span></a>
+          <details data-category="{{.ID}}"{{if .Open}} open{{end}}>
+            <summary aria-label="Feeds in {{.Heading}}"><span class="sidebar-arrow"></span></summary>
+            {{if .Feeds}}
+              <ul class="sidebar-feeds">
+                {{range .Feeds}}
+                  <li><a href="{{.Path}}"{{if .Current}} aria-current="page"{{end}}><span class="sidebar-name">{{.Title}}</span>
+                    <span class="sidebar-count" data-count-feed="{{.ID}}" hidden></span></a></li>
+                {{end}}
+              </ul>
+            {{else}}
+              <p class="sidebar-empty">No feeds here yet.</p>
+            {{end}}
+          </details>
+        </li>
+      {{end}}
+    </ul>
+  {{end}}
+</nav>
+{{end}}

@@ -61,6 +61,11 @@ type pageData struct {
 	// automatic. Carried here because two pages need it and the preferences row is
 	// already being read; nothing in the chrome draws it.
 	DefaultPollInterval *time.Duration
+
+	// Sidebar is the reader's categories and feeds, for the navigation beside the
+	// page. Empty on a fragment, which redraws none of it, and when it could not be
+	// read, which leaves the sidebar with its section links.
+	Sidebar []sidebarCategory
 }
 
 func (s *Server) pageData(r *http.Request, nav string) pageData {
@@ -73,6 +78,15 @@ func (s *Server) pageData(r *http.Request, nav string) pageData {
 	} else {
 		d.Unread = n
 	}
+	d.Sidebar = s.sidebarFor(r, d.User)
+	return d
+}
+
+// listPageData is pageData for a page that belongs to a list — the list itself, or
+// an article opened from it — so that the sidebar can show where that is.
+func (s *Server) listPageData(r *http.Request, spec streamSpec) pageData {
+	d := s.pageData(r, spec.Nav)
+	markSidebar(d.Sidebar, spec.Query)
 	return d
 }
 
@@ -81,6 +95,7 @@ func (s *Server) pageData(r *http.Request, nav string) pageData {
 // The unread total is drawn into the document's chrome — the title, the nav badge,
 // data-unread — and a fragment of rows replaces none of those. Counting it anyway
 // meant every page of infinite scroll paid for a whole-archive count nobody saw.
+// The sidebar's names are left out for the same reason.
 // Preferences are still read: they are a primary-key lookup, and a row template
 // that one day reads one should not find it silently zero.
 func (s *Server) fragmentPageData(r *http.Request, nav string) pageData {
@@ -283,13 +298,15 @@ func (s *Server) renderStream(w http.ResponseWriter, r *http.Request, spec strea
 	// draw the unread total into and should not pay to count it. See
 	// fragmentPageData.
 	fragment := isHTMX(r) && r.URL.Query().Get("before") != ""
-	chrome := s.pageData
+	var chrome pageData
 	if fragment {
-		chrome = s.fragmentPageData
+		chrome = s.fragmentPageData(r, spec.Nav)
+	} else {
+		chrome = s.listPageData(r, spec)
 	}
 
 	page := streamPage{
-		pageData: chrome(r, spec.Nav),
+		pageData: chrome,
 		Heading:  spec.Heading,
 		Empty:    spec.Empty,
 		From:     spec.Token,
@@ -564,7 +581,7 @@ func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.A
 	spec, haveList := s.streamSpecFor(r.Context(), userID, r.URL.Query().Get("from"))
 
 	page := articlePage{
-		pageData:  s.pageData(r, spec.Nav),
+		pageData:  s.listPageData(r, spec),
 		Article:   view.Article,
 		HasBody:   view.HasBody,
 		Read:      view.Read,

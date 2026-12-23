@@ -282,3 +282,43 @@ func TestEveryTemplateClassIsStyledOrExempt(t *testing.T) {
 		}
 	}
 }
+
+// The sidebar's three widths are stated in the stylesheet, and the script has to
+// agree with it about the widest: asking for counts at a width that shows no sidebar
+// is the cost the arrangement exists to avoid.
+func TestTheSidebarsWidths(t *testing.T) {
+	read := func(name string) string {
+		body, err := assets.ReadFile("static/" + name)
+		if err != nil {
+			t.Fatalf("reading %s: %v", name, err)
+		}
+		return string(body)
+	}
+	css, js := read("tome.css"), read("tome.js")
+
+	// section is one top-level @media block, up to the brace that closes it.
+	section := func(query string) string {
+		var out strings.Builder
+		for _, part := range strings.Split(css, "@media "+query+" {\n")[1:] {
+			block, _, _ := strings.Cut(part, "\n}")
+			out.WriteString(block)
+		}
+		return out.String()
+	}
+
+	const wide, phone = "(min-width: 87.5em)", "(max-width: 34rem)"
+	for _, c := range []struct{ query, rule string }{
+		{wide, ".chrome nav.sections, .sidebar-open { display: none; }"},
+		{wide, "position: sticky;"},
+		{phone, ".sidebar, .sidebar:popover-open, .sidebar-open { display: none; }"},
+	} {
+		if !strings.Contains(section(c.query), c.rule) {
+			t.Errorf("the stylesheet has no %q at %s", c.rule, c.query)
+		}
+	}
+	for _, query := range []string{wide, phone} {
+		if !strings.Contains(js, `matchMedia("`+query+`")`) {
+			t.Errorf("tome.js does not use the stylesheet's %s", query)
+		}
+	}
+}

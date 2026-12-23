@@ -65,7 +65,7 @@ func TestEditFormOpensWithTheFeedInIt(t *testing.T) {
 	rd, tr := readingFixture(t)
 	id := brokenFeed(t, tr, "https://news.example.com/old.xml")
 
-	body := rd.body("/feeds?edit=" + strconv.FormatInt(int64(id), 10))
+	body := rd.main("/feeds?edit=" + strconv.FormatInt(int64(id), 10))
 
 	for _, want := range []string{
 		`action="` + editPath(id) + `"`,
@@ -88,7 +88,7 @@ func TestEditFormIgnoresAnUnknownFeed(t *testing.T) {
 	rd, tr := readingFixture(t)
 
 	for _, raw := range []string{"999999", "nonsense", "-1", strconv.FormatInt(int64(tr.bobFeed), 10)} {
-		body := rd.body("/feeds?edit=" + raw)
+		body := rd.main("/feeds?edit=" + raw)
 		if !strings.Contains(body, "Add a feed") {
 			t.Errorf("?edit=%s did not fall back to the add form:\n%s", raw, body)
 		}
@@ -113,7 +113,7 @@ func TestEditFeedCorrectingTheAddressResetsPollingState(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST %s = %d, want 200\n%s", editPath(id), rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "Saved") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "Saved") {
 		t.Errorf("the page does not confirm the save:\n%s", body)
 	}
 
@@ -276,7 +276,7 @@ func TestEditFeedTurnsPollingOffAndOnAgain(t *testing.T) {
 
 	// The list says it was turned off rather than claiming "after 0 failures", and
 	// says nothing of the sort here because this one was failing.
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 	if !strings.Contains(body, "after 3 failures") {
 		t.Errorf("the row does not say what it was disabled after:\n%s", body)
 	}
@@ -327,7 +327,7 @@ func TestFeedRowSaysWhyAHealthyFeedIsDisabled(t *testing.T) {
 		t.Fatalf("POST %s = %d, want 200", editPath(id), rec.Code)
 	}
 
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 	if strings.Contains(body, "after 0 failures") {
 		t.Errorf("a feed turned off by hand is reported as having failed:\n%s", body)
 	}
@@ -361,7 +361,7 @@ func TestEditFeedRefusesAnAddressAlreadySubscribed(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("POST %s = %d, want 409\n%s", editPath(first), rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 	if !strings.Contains(body, "already uses that address") {
 		t.Errorf("the page does not explain the refusal:\n%s", body)
 	}
@@ -399,7 +399,7 @@ func TestEditFeedRejectsSomethingThatIsNotAnAddress(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("POST %s = %d, want 400\n%s", editPath(id), rec.Code, rec.Body.String())
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "not a web address") {
+	if body := mainOf(t, rec.Body.String()); !strings.Contains(body, "not a web address") {
 		t.Errorf("the page does not say what is wrong:\n%s", body)
 	}
 
@@ -461,7 +461,7 @@ func TestTestingFromTheEditFormStaysAnEdit(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /feeds/test = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	if !strings.Contains(body, `action="`+editPath(id)+`"`) {
 		t.Errorf("testing from the edit form came back as the add form:\n%s", body)
@@ -487,7 +487,7 @@ func TestEditFeedKeepsTheReadersView(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST = %d, want 200\n%s", rec.Code, rec.Body.String())
 	}
-	body := rec.Body.String()
+	body := mainOf(t, rec.Body.String())
 
 	if !strings.Contains(body, `value="moved"`) {
 		t.Errorf("the page came back without the filter:\n%s", body)

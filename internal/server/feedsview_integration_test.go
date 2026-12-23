@@ -85,7 +85,7 @@ func TestFeedsPageSortsByAColumnOnRequest(t *testing.T) {
 	rd, _, _ := listFixture(t)
 
 	// Every heading is a link, which is the only way to sort without JavaScript.
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 	for _, want := range []string{
 		`href="/feeds?dir=asc&amp;sort=title"`,
 		`href="/feeds?dir=desc&amp;sort=unread"`,
@@ -98,7 +98,7 @@ func TestFeedsPageSortsByAColumnOnRequest(t *testing.T) {
 
 	titles := []string{"Alice's Feed", "Comic Strip", "Daily Panel", "Kernel Notes", "Wire Service"}
 
-	descending := rd.body("/feeds?sort=title&dir=desc")
+	descending := rd.main("/feeds?sort=title&dir=desc")
 	got := order(t, descending, titles...)
 	for i, want := range []string{"Wire Service", "Kernel Notes", "Daily Panel", "Comic Strip", "Alice's Feed"} {
 		if i >= len(got) || got[i] != want {
@@ -122,7 +122,7 @@ func TestFeedsPageSortsByAColumnOnRequest(t *testing.T) {
 func TestFeedsPageFiltersTheList(t *testing.T) {
 	rd, _, _ := listFixture(t)
 
-	comics := rd.body("/feeds?q=comics")
+	comics := rd.main("/feeds?q=comics")
 	for _, want := range []string{"Comic Strip", "Daily Panel"} {
 		if !strings.Contains(comics, escaped(want)) {
 			t.Errorf("filtering on comics dropped %s:\n%s", want, comics)
@@ -141,7 +141,7 @@ func TestFeedsPageFiltersTheList(t *testing.T) {
 
 	// The health filter treats disabled as its own state rather than the worst end of
 	// failing, which is why these two select different feeds.
-	failing := rd.body("/feeds?health=failing")
+	failing := rd.main("/feeds?health=failing")
 	if !strings.Contains(failing, escaped("Comic Strip")) {
 		t.Errorf("the failing feed is missing from the failing-only list:\n%s", failing)
 	}
@@ -149,7 +149,7 @@ func TestFeedsPageFiltersTheList(t *testing.T) {
 		t.Error("a disabled feed is listed as failing")
 	}
 
-	off := rd.body("/feeds?health=disabled")
+	off := rd.main("/feeds?health=disabled")
 	if !strings.Contains(off, escaped("Kernel Notes")) {
 		t.Errorf("the disabled feed is missing from the disabled-only list:\n%s", off)
 	}
@@ -159,7 +159,7 @@ func TestFeedsPageFiltersTheList(t *testing.T) {
 
 	// A filter that matches nothing says so, rather than looking like an archive with
 	// no subscriptions in it.
-	empty := rd.body("/feeds?q=no+such+publication")
+	empty := rd.main("/feeds?q=no+such+publication")
 	if !strings.Contains(empty, "No feed matches that") {
 		t.Errorf("an empty filter result is not explained:\n%s", empty)
 	}
@@ -174,7 +174,7 @@ func TestFeedsPageFiltersTheList(t *testing.T) {
 func TestFeedsPageCountsFailuresAcrossEverything(t *testing.T) {
 	rd, _, _ := listFixture(t)
 
-	body := rd.body("/feeds?q=wire")
+	body := rd.main("/feeds?q=wire")
 	if !strings.Contains(body, "2 feeds are failing") {
 		t.Errorf("the filtered page does not report every failing feed:\n%s", body)
 	}
@@ -185,7 +185,7 @@ func TestFeedsPageCountsFailuresAcrossEverything(t *testing.T) {
 func TestFeedsPageViewSurvivesEveryLink(t *testing.T) {
 	rd, _, ids := listFixture(t)
 
-	body := rd.body("/feeds?q=comics&sort=unread&dir=desc")
+	body := rd.main("/feeds?q=comics&sort=unread&dir=desc")
 
 	// The filter form carries the ordering in hidden fields, so filtering again does
 	// not silently re-sort the list.
@@ -206,7 +206,7 @@ func TestFeedsPageViewSurvivesEveryLink(t *testing.T) {
 	}
 
 	// And the form itself posts back with the view attached.
-	opened := rd.body("/feeds?q=comics&sort=unread&dir=desc&edit=" +
+	opened := rd.main("/feeds?q=comics&sort=unread&dir=desc&edit=" +
 		strconv.FormatInt(int64(ids["Daily Panel"]), 10))
 	if !strings.Contains(opened, "q=comics") || !strings.Contains(opened, "sort=unread") {
 		t.Errorf("the edit form drops the view it was opened from:\n%s", opened)
@@ -219,7 +219,7 @@ func TestFeedsPageViewSurvivesEveryLink(t *testing.T) {
 func TestFeedsPagePutsTheFormAboveTheList(t *testing.T) {
 	rd, _, _ := listFixture(t)
 
-	body := rd.body("/feeds")
+	body := rd.main("/feeds")
 
 	form := strings.Index(body, `class="add-feed`)
 	table := strings.Index(body, `class="feed-table"`)

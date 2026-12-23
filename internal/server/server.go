@@ -304,6 +304,11 @@ func (s *Server) mountWeb(mux *http.ServeMux) {
 	// which is exactly what the bulk mark above is not.
 	mux.HandleFunc("POST /mark-read/scrolled", s.requireUser(s.handleMarkScrolledRead))
 
+	// How much is unread in each feed and category, for the sidebar. Apart from the
+	// pages because it is the archive-sized half of the sidebar, and only asked for
+	// by a page that is showing one.
+	mux.HandleFunc("GET /unread-counts", s.requireUser(s.handleUnreadCounts))
+
 	mux.HandleFunc("POST /articles/{id}/read", s.requireUser(s.handleToggleRead))
 	mux.HandleFunc("POST /articles/{id}/star", s.requireUser(s.handleToggleStar))
 	mux.HandleFunc("POST /articles/{id}/keep", s.requireUser(s.handleToggleKept))
