@@ -644,6 +644,7 @@ h2 { font-size: 1.15rem; margin: 0 0 0.35rem; line-height: 1.35; }
   left: 0;
   width: calc(var(--row-swipe, 0px) + 0.25rem);
   overflow: hidden;
+  overflow: clip;
   display: flex;
   align-items: center;
   font-family: var(--font-ui);
@@ -652,8 +653,12 @@ h2 { font-size: 1.15rem; margin: 0 0 0.35rem; line-height: 1.35; }
 .entry[data-row-swipe="read"] > .row-swipe { left: auto; right: 0; justify-content: flex-end; }
 
 /* As wide as the gap is when the swipe is far enough, whatever it is now, so that the
-   words do not rearrange themselves on the way. */
+   words do not rearrange themselves on the way. Sticky for a row that is partly off the
+   screen, or under the tab bar: the middle of it may be the part that cannot be seen. */
 .row-swipe-says {
+  position: sticky;
+  top: 0.75rem;
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   flex: none;
   width: calc(90px + 0.25rem);
   padding: 0 0.35rem;
@@ -704,6 +709,9 @@ h2 { font-size: 1.15rem; margin: 0 0 0.35rem; line-height: 1.35; }
   gap: 0.35rem;
   align-items: baseline;
 }
+/* The row's edges cut off what goes past them, and at the largest text three buttons
+   across are wider than the narrowest phone's row. */
+.entry .actions { flex-wrap: wrap; }
 .toggle.on { color: var(--accent); border-color: var(--accent); }
 .toggle .glyph { line-height: 1; }
 
@@ -1713,6 +1721,11 @@ kbd {
 /* In the tab bar's place on a phone, and only while there is an article. */
 @media (max-width: 34rem) {
   body:has(.reader-bar) .tabbar { display: none; }
+}
+
+/* Paper is narrow too, and a fixed element is printed again on every sheet. */
+@media print {
+  .reader-bar { display: none; }
 }
 
 /* ---------------------------------------------------------------------------

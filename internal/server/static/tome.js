@@ -1753,7 +1753,7 @@
   // as the pull at the end of a list: highlight the control, because there is one to
   // highlight. The page follows the finger as well, which the swipe established.
   (function () {
-    // The same distance the other two commit at.
+    // The same distance the others commit at.
     var threshold = 90;
 
     var tracking = false;

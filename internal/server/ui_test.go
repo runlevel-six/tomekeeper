@@ -402,6 +402,11 @@ func TestTheArticleBarIsOnlyBelowTheSplit(t *testing.T) {
 		t.Error("the tab bar is not hidden under an article on a phone")
 	}
 
+	printed, rest := cutMedia(rest, "print")
+	if !strings.Contains(printed, ".reader-bar { display: none; }") {
+		t.Error("the bar is printed on every sheet of an article")
+	}
+
 	// Anywhere else it is hidden, and nothing else is said about it.
 	rest = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(rest, "")
 	if strings.Count(rest, "reader-bar") != 1 || !strings.Contains(rest, "\n.reader-bar { display: none; }") {

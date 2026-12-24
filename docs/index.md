@@ -118,6 +118,7 @@ rejected. Design rationale lives here and nowhere else.
 |---|---|
 | Know which keys do what | [CLI](reference/cli.md#keyboard) |
 | Read with the list and the article side by side | Widen the window — see [CLI](reference/cli.md#the-list-beside-the-article) |
+| Star or mark articles read from a list on a touch screen | Swipe the row — see [CLI](reference/cli.md#touch-gestures) |
 | Read only the comics, or only the tech feeds | **Categories** in the web interface — see [CLI](reference/cli.md#web-interface) |
 | See what is new in one folder, and clear just that folder | The category links above **Unread** — see [CLI](reference/cli.md#narrowing-a-list-to-one-category) |
 | Save a page nothing subscribed to | Paste it into **Saved** in the web interface |
