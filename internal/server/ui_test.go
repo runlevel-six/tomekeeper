@@ -342,21 +342,86 @@ func TestTheSplitIsOnlyWhereThereIsRoomAndAScript(t *testing.T) {
 		t.Errorf("tome.js does not use the stylesheet's %s", query)
 	}
 
-	// What is left once the query's own blocks are taken out.
-	parts := strings.Split(css, "@media "+query)
-	if len(parts) < 2 {
+	_, rest := cutMedia(css, query)
+	if rest == css {
 		t.Fatalf("the stylesheet has no %s", query)
 	}
-	rest := parts[0]
-	for _, part := range parts[1:] {
-		_, after, _ := strings.Cut(part, "\n}")
-		rest += after
-	}
+	// The bar under an article is for every width that is not this, and says so by
+	// naming it. What is in there is held to the same names below.
+	rest = strings.Replace(rest, "@media "+barQuery, "@media", 1)
 	rest = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(rest, "")
 	for _, never := range []string{"66em", "split-view", "list-pane", "article-pane", "list-toggle",
 		"pane-empty", "article-slot", "data-list-hidden"} {
 		if strings.Contains(rest, never) {
 			t.Errorf("the stylesheet uses %s outside %s", never, query)
 		}
+	}
+}
+
+// barQuery is where an article has its bar: every width without two columns. Written as
+// the opposite of theirs, so that there is no width between the two.
+const barQuery = "not all and (min-width: 66em)"
+
+// cutMedia takes every top-level @media block whose query begins with this one out of a
+// stylesheet, and returns those blocks and the rest.
+func cutMedia(css, query string) (blocks, rest string) {
+	parts := strings.Split(css, "@media "+query)
+	rest = parts[0]
+	for _, part := range parts[1:] {
+		block, after, _ := strings.Cut(part, "\n}")
+		blocks += block
+		rest += after
+	}
+	return blocks, rest
+}
+
+// The bar is drawn on every article page at every width, so it is the stylesheet alone
+// that decides where it shows and what gives way to it.
+func TestTheArticleBarIsOnlyBelowTheSplit(t *testing.T) {
+	body, err := assets.ReadFile("static/tome.css")
+	if err != nil {
+		t.Fatalf("reading tome.css: %v", err)
+	}
+	css := string(body)
+
+	bar, rest := cutMedia(css, barQuery)
+	for _, rule := range []string{
+		"position: fixed;",
+		".reader header .actions { display: none; }",
+		"main:has(.reader-bar) { padding-bottom: ",
+		":root:has(.reader-bar) { scroll-padding-bottom: ",
+		"--reader-bar-target: max(3.25rem, 44px);",
+	} {
+		if !strings.Contains(bar, rule) {
+			t.Errorf("the stylesheet has no %q where the bar shows", rule)
+		}
+	}
+
+	phone, rest := cutMedia(rest, "(max-width: 34rem)")
+	if !strings.Contains(phone, "body:has(.reader-bar) .tabbar { display: none; }") {
+		t.Error("the tab bar is not hidden under an article on a phone")
+	}
+
+	printed, rest := cutMedia(rest, "print")
+	if !strings.Contains(printed, ".reader-bar { display: none; }") {
+		t.Error("the bar is printed on every sheet of an article")
+	}
+
+	// Anywhere else it is hidden, and nothing else is said about it.
+	rest = regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(rest, "")
+	if strings.Count(rest, "reader-bar") != 1 || !strings.Contains(rest, "\n.reader-bar { display: none; }") {
+		t.Error("outside those two queries the bar should be hidden and nothing more")
+	}
+}
+
+// Sideways in a row belongs to the script and everything else to the browser. Without
+// this a swipe scrolls the page too; with any less, a row cannot be scrolled or zoomed.
+func TestARowLeavesTheBrowserItsScrolling(t *testing.T) {
+	body, err := assets.ReadFile("static/tome.css")
+	if err != nil {
+		t.Fatalf("reading tome.css: %v", err)
+	}
+	if !strings.Contains(string(body), "touch-action: pan-y pinch-zoom;") {
+		t.Error("the rows do not say which movements are the browser's")
 	}
 }

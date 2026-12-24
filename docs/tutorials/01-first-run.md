@@ -388,8 +388,9 @@ this archive is ever released.
 Worth doing once, because the interface changes shape. Install it from your
 browser's menu — in Chrome, the icon in the address bar; on iOS, *Add to Home
 Screen*. Opened from the home screen there is no address bar, no back button and no
-reload, so the page draws its own: a tab bar along the bottom, a reload control in
-the header, and a way back to the list from every article. The unread count leads
+reload, so the page draws its own: a tab bar along the bottom, which an open article
+replaces with its own controls, a reload control in the header, and a way back to the
+list from every article. The unread count leads
 the window title, and on platforms that support it rides the app icon as a badge.
 
 If signing in fails, the page says whether a password has been set at all. Every

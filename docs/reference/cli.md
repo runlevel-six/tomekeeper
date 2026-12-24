@@ -1501,7 +1501,7 @@ from what a form posted is an open redirect.
 
 ### Touch gestures
 
-Three, each an accelerator for a control that is already on the page, and each a no-op
+Five, each an accelerator for a control that is already on the page, and each a no-op
 without JavaScript.
 
 | Gesture | Where | What it does |
@@ -1509,6 +1509,8 @@ without JavaScript.
 | Pull down from the top | any page | Follows the reload control — the same thing `r` does |
 | Pull past the bottom | any list that can be marked read | Follows the end-of-list mark-read link, which asks before it acts |
 | Swipe left-to-right | an article | Follows the back link — the same thing `u` and `esc` do |
+| Swipe left-to-right | a row of a list | Presses that row's star button: stars it, or removes the star |
+| Swipe right-to-left | a row of a list | Presses that row's read button: marks it read, or unread |
 
 Pulling down from the top reloads because installed on a phone there is nothing else
 that can: no address bar, no reload button, and no pull-to-refresh of the platform's
@@ -1522,10 +1524,10 @@ reload twice.
 
 Left-to-right for back because that is the direction the whole device uses; a
 gesture that means something different in one app than everywhere else is one people
-stop trusting. Right-to-left deliberately does nothing: previous and next are
-buttons, and the article nav sits at both the top and the foot of every article.
+stop trusting. Right-to-left in an article deliberately does nothing: previous and next
+are buttons, and the article nav sits at both the top and the foot of every article.
 
-All three commit at the same distance. **Which one fires is decided by direction,
+All five commit at the same distance, 90px. **Which one fires is decided by direction,
 mid-drag rather than at the end**: a mostly-sideways drag is the swipe, a
 mostly-downward one at the top is the refresh, and a drag that turns into a scroll is
 neither. Deciding at the end would let a long diagonal satisfy two of them at once
@@ -1540,6 +1542,24 @@ separately, and the gestures follow the one the touch began in. Pulling down rel
 from the top of either. Pulling past the bottom needs a touch in the list, at the
 list's own end. Swiping does nothing while the list is showing, since that is where it
 would lead; with the list hidden it closes the article.
+
+**Swiping a row** works in any list whose rows have the buttons, including the one
+beside an article, where it leaves the open article alone. The row follows the finger
+and uncovers a glyph and the words for what letting go will do: **Star** or **Remove
+star**, **Mark read** or **Mark unread**. At 90px that fills in and turns bold, and the
+row goes only a little further. Letting go short of it, or dragging back first, does
+nothing. The row returns to its place and stays in the list, and the next swipe the
+same way undoes the last one.
+
+- It presses the button in the row that was swiped, whichever row the keyboard has
+  selected, and does not move the selection.
+- The direction is settled within the first few pixels. A drag that starts as a scroll
+  stays one, and once it is a swipe neither pull can fire for that touch.
+- A touch starting within 24px of either edge of the window is left to the device,
+  which has its own back gesture there. A second finger cancels.
+- A row swiped to unread is not marked read by scrolling past it until the page is
+  reloaded, the same as with the button.
+- With reduced motion set, the row still follows the finger and returns at once.
 
 The pull gestures give up if the drag turns into a scroll —
 reading is mostly vertical scrolling, so that is judged on the way rather than at the
@@ -1574,8 +1594,9 @@ pressing anything, which is why it is off until a reader turns it on in
 `ids=` is a comma-separated list of article ids the page reports having gone past.
 The response is the affected rows' controls as htmx out-of-band fragments — the same
 partial a click returns — so exactly the rows that changed are redrawn and nothing
-else is. Each comes twice, for the row and for the article itself in case it is open
-beside the list, and the page drops the one it has no place for. Nothing marked means an empty response.
+else is. Each comes three times, for the row, and for the article and
+[its bar](#the-bar-under-an-article) in case it is open beside the list, and the page
+drops those it has no place for. Nothing marked means an empty response.
 
 | Condition | Result |
 |---|---|
@@ -1640,7 +1661,7 @@ opens next to it.
 |---|---|
 | 87.5em and wider (1400px at the default font size) | The [sidebar](#the-sidebar), the list, the article. |
 | Between 66em (1056px) and 87.5em | The list and the article. The sidebar is behind the **Menu** button, and the header leaves out its section links, which the sidebar has. |
-| Narrower than 66em | One at a time: the list is a page, and each article is a page. |
+| Narrower than 66em | One at a time: the list is a page, and each article is a page, with [a bar under it](#the-bar-under-an-article). |
 
 It applies to the lists with a reading order: Unread, Unread narrowed to a category,
 Everything, Starred, Saved, a feed, a category and a tag. Search, Attention, every
@@ -1672,6 +1693,28 @@ or the sign-in page of a session that has ended sends the browser to the article
 URL instead. A list that cannot be fetched leaves the article the whole width, and
 **Show list** asks again.
 
+### The bar under an article
+
+Below 66em an open article has a bar fixed to the foot of the window: **Back**,
+**Star**, **Keep**, **Read** or **Unread**, and **Next**. It stays there while the
+article scrolls.
+
+| Width | What is drawn |
+|---|---|
+| 66em and wider | No bar. The star, keep and read controls are above the headline. |
+| Between 34rem and 66em | The bar, on articles only. The controls above the headline are hidden, so that there is one set. |
+| 34rem and narrower | The same, in the place of the [tab bar](#installed-as-a-web-app), which every other page keeps. |
+
+Back and Next lead where the links above and below the article do, and Next is plain
+text at the end of a list. Previous is only in those links. The bar is links and forms,
+so it works with JavaScript off, and it is part of what `pane=1` returns, so an article
+opened [beside its list](#the-list-beside-the-article) has it when the window becomes
+narrower.
+
+The answer to a star, keep or read request made by the script carries the article's
+controls for all three places, its row, its headline and its bar, and the page drops
+those it has no place for.
+
 ### The sidebar
 
 On anything wider than a phone, every page carries a sidebar: the same sections as the
@@ -1682,7 +1725,7 @@ category.
 |---|---|
 | 87.5em and wider (1400px at the default font size) | The sidebar, beside the page. It stays in view and scrolls by itself. The header's section links are hidden, since the sidebar has them. |
 | Between 34rem and 87.5em | The header as it was, with a **Menu** button that opens the sidebar as a drawer. Escape, or a press outside it, closes it. |
-| 34rem and narrower | Neither. The [tab bar](#installed-as-a-web-app) is the navigation there. |
+| 34rem and narrower | Neither. The [tab bar](#installed-as-a-web-app) is the navigation there, except [under an article](#the-bar-under-an-article). |
 
 A category's name leads to its unread list and a feed's to that feed. The arrow beside
 a category is a separate control that shows its feeds. The feed or category being read
@@ -1803,7 +1846,8 @@ is why the page draws the navigation it does:
 - A **tab bar** fixed to the foot of the screen below 34rem — unread, categories,
   search, starred, saved — since there is no browser UI and a thumb reaches the
   bottom. The same links live in the header nav at wider widths, and are hidden
-  from it below the threshold so that each is shown once.
+  from it below the threshold so that each is shown once. While an article is open,
+  [its own bar](#the-bar-under-an-article) is there instead.
 - A **[sidebar](#the-sidebar)** of categories and feeds above that width: a drawer
   behind a button in the header, or permanently beside the page on a wide window.
 - The **[list beside the article](#the-list-beside-the-article)** from 66em.

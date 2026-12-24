@@ -81,11 +81,13 @@
   {{/*
     Navigation only, deliberately no second copy of the star/keep/read controls
     inside the article. The set above the headline and the keyboard shortcuts are
-    enough.
+    enough where there is room for them, and a narrower window has the bar below.
 
-    On a wide screen there is a second set all the same, in this article's row in the
-    list beside it. The two have ids of their own, and every response that changes one
-    redraws the other, so they cannot show different answers. See the actions partial.
+    So there are other sets, outside this element: the bar's, which is shown where the
+    one above the headline is not, and on a wide screen the one in this article's row
+    in the list beside it. Each has an id of its own, and every response that changes
+    one redraws the others, so they cannot show different answers. See the actions
+    partial.
   */}}
   <footer class="reader-foot">
     {{/*
@@ -157,6 +159,9 @@
     {{template "reader-nav" .}}
   </footer>
 </article>
+
+{{/* Outside the article on purpose, and inside what is replaced with it. See the partial. */}}
+{{template "reader-bar" .}}
 
 <p class="hint">
   <kbd>n</kbd> next, <kbd>p</kbd> previous, <kbd>u</kbd> back to the list,

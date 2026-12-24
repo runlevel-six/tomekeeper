@@ -411,6 +411,8 @@
       button.setAttribute("aria-expanded", away ? "false" : "true");
       button.textContent = away ? "Show list" : "Hide list";
 
+      // Nothing can be left half moved in a list that has gone.
+      if (!listRendered()) rowSwipe.cancel();
       if (on() && !away) fetchList();
       scrollMark.follow();
     }
@@ -853,9 +855,10 @@
     return template.content;
   }
 
-  // A response that changes an article carries its controls twice, for its row and for
-  // the article itself, and usually only one of those is on the page. htmx reports the
-  // other as an error, so it is taken out before htmx sees it.
+  // A response that changes an article carries its controls for every place that can show
+  // them: its row, the article itself, and the bar at the foot of the window. Usually
+  // some of those are not on the page. htmx reports each of them as an error, so they
+  // are taken out before htmx sees them.
   document.body.addEventListener("htmx:beforeSwap", function (event) {
     var detail = event.detail;
     if (!detail || !detail.shouldSwap) return;
@@ -934,6 +937,11 @@
     if (link) link.click();
   }
 
+  // The button of one of the toggles in a row or an article, or null.
+  function toggleIn(scope, which) {
+    return scope.querySelector("form[action*='/" + which + "'] button");
+  }
+
   // Clicks the toggle inside the selected entry, or the open article's when no entry
   // is selected.
   // Going through the button rather than issuing a request means htmx swaps the
@@ -943,10 +951,7 @@
     var scope = current() || document.querySelector(".reader");
     if (!scope) return;
 
-    var forms = scope.querySelectorAll("form[action*='/" + which + "']");
-    if (forms.length === 0) return;
-
-    var button = forms[0].querySelector("button");
+    var button = toggleIn(scope, which);
     if (button) button.click();
   }
 
@@ -1059,8 +1064,13 @@
     }
 
     // spare leaves one article out of this from here on. For one the reader has just
-    // marked unread: that was a decision, and scrolling is not.
-    function spare(id) { claimed.add(id); }
+    // marked unread: that was a decision, and scrolling is not. Not even scrolling that
+    // came before it and has not been reported yet.
+    function spare(id) {
+      claimed.add(id);
+      var at = pending.indexOf(id);
+      if (at >= 0) pending.splice(at, 1);
+    }
 
     // passed reports one row as finished with. Also called by the keyboard, where
     // moving the selection down past an entry means the same thing.
@@ -1170,7 +1180,187 @@
     return { passed: passed, spare: spare, reset: reset, follow: follow };
   })();
 
-  // After both, because each asks the other where the list is.
+  // Swipe a row of a list right to star it, or left to mark it read. Again undoes it.
+  //
+  // Presses the row's own button, for the reason press() does: one way to write, and the
+  // response redraws the controls. So what the swipe will do is whatever that button
+  // would, and the words the row uncovers are taken from the button's state each time
+  // they are drawn. The row it belongs to is the one under the finger, whichever one the
+  // keyboard has selected, and the selection stays where it was.
+  //
+  // Decided once, at the first movement big enough to have a direction. Mostly down is a
+  // scroll, and stays one however it goes on; anything else is a swipe, and keeps the
+  // side it started towards. The stylesheet has already told the browser that sideways
+  // in a row is not its business, so there is no scrolling here to be stopped.
+  //
+  // The other gestures listen to the same touch, and ask claimed() before they act on
+  // it. A swiped touch stays claimed until the next one begins, so that letting go of it
+  // half way hands it to nobody.
+  var rowSwipe = (function () {
+    // The same distance the other gestures commit at. A quarter of the list beside an
+    // article, and not much more of the narrowest phone, so neither needs less.
+    var threshold = 90;
+    // How much further than that a row goes, and at what fraction of the finger's pace.
+    var give = 16;
+    var drag = 0.2;
+    // Movement below this has no direction yet. A finger is never quite still.
+    var slop = 10;
+    // The edges of the window are the device's own way back.
+    var edge = 24;
+
+    // What each side means, for a button that is not pressed and for one that is. The
+    // glyph is the one the button will have afterwards.
+    var says = {
+      star: { off: ["★", "Star"], on: ["☆", "Remove star"] },
+      read: { off: ["◉", "Mark read"], on: ["◯", "Mark unread"] }
+    };
+
+    var touch = null;     // the one being followed, until the finger lifts
+    var claimed = false;  // whether the last touch was a swipe, even one given up
+    var pressing = false;
+
+    var reveal = document.createElement("div");
+    reveal.setAttribute("class", "row-swipe");
+    // Only somebody swiping needs it. The button says the same to everybody else.
+    reveal.setAttribute("aria-hidden", "true");
+    var words = document.createElement("div");
+    words.setAttribute("class", "row-swipe-says");
+    var glyph = document.createElement("span");
+    glyph.setAttribute("class", "glyph");
+    var label = document.createElement("span");
+    words.append(glyph);
+    words.append(label);
+    reveal.append(words);
+
+    function pressed(button) {
+      return button.getAttribute("aria-pressed") === "true" ? "on" : "off";
+    }
+
+    // restore puts the row back. The stylesheet decides whether that is seen to happen.
+    function restore() {
+      touch.armed = false;
+      touch.row.removeAttribute("data-row-swipe");
+      touch.row.removeAttribute("data-row-armed");
+      touch.row.style.removeProperty("--row-swipe");
+      reveal.remove();
+    }
+
+    // cancel gives up on the touch, which is still down and can do nothing more.
+    function cancel() {
+      if (!touch) return;
+      restore();
+      touch.over = true;
+    }
+
+    function forget() {
+      if (!touch) return;
+      restore();
+      touch.target.removeEventListener("touchmove", onMove);
+      touch.target.removeEventListener("touchend", onEnd);
+      touch.target.removeEventListener("touchcancel", forget);
+      touch = null;
+    }
+
+    function draw(distance) {
+      var button = toggleIn(touch.row, touch.which);
+      if (!button) {
+        cancel();
+        return;
+      }
+      var past = distance - threshold;
+      if (past > 0) distance = threshold + Math.min(past * drag, give);
+
+      touch.state = pressed(button);
+      touch.armed = past >= 0;
+      glyph.textContent = says[touch.which][touch.state][0];
+      label.textContent = says[touch.which][touch.state][1];
+      if (reveal.parentNode !== touch.row) touch.row.append(reveal);
+
+      touch.row.setAttribute("data-row-swipe", touch.which);
+      touch.row.style.setProperty("--row-swipe", distance + "px");
+      if (touch.armed) {
+        touch.row.setAttribute("data-row-armed", "");
+      } else {
+        touch.row.removeAttribute("data-row-armed");
+      }
+    }
+
+    function onMove(event) {
+      if (touch.over) return;
+      if (event.touches.length !== 1) {
+        cancel();
+        return;
+      }
+
+      var dx = event.touches[0].clientX - touch.x;
+      var dy = event.touches[0].clientY - touch.y;
+
+      if (!touch.which) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < slop) return;
+        var which = dx > 0 ? "star" : "read";
+        if (Math.abs(dy) >= Math.abs(dx) || !toggleIn(touch.row, which)) {
+          touch.over = true;
+          return;
+        }
+        touch.which = which;
+        claimed = true;
+      }
+      draw(Math.max(0, touch.which === "star" ? dx : -dx));
+    }
+
+    function onEnd(event) {
+      // The browser may still make a click of it, on whatever the finger began on.
+      if (claimed && event.cancelable) event.preventDefault();
+
+      var button = touch.armed ? toggleIn(touch.row, touch.which) : null;
+      // Redrawn since the words were: what was promised is no longer what it does.
+      if (button && pressed(button) !== touch.state) button = null;
+      forget();
+
+      if (!button) return;
+      pressing = true;
+      button.click();
+      pressing = false;
+    }
+
+    document.addEventListener("touchstart", function (event) {
+      if (event.touches.length !== 1) {
+        cancel();
+        return;
+      }
+      forget();
+      claimed = false;
+      if (overlayTouch(event)) return;
+
+      var target = event.target;
+      var row = target.closest ? target.closest(".entry") : null;
+      if (!row) return;
+      var x = event.touches[0].clientX;
+      if (x < edge || x > window.innerWidth - edge) return;
+
+      touch = {
+        target: target, row: row, x: x, y: event.touches[0].clientY,
+        which: null, state: null, armed: false, over: false
+      };
+      // On what was touched and not on the document: a response can redraw the button
+      // the finger is on, and from then on that is the only place the touch is heard.
+      // It also means that the claim is made before the other gestures hear of a move.
+      target.addEventListener("touchmove", onMove, { passive: true });
+      target.addEventListener("touchend", onEnd);
+      target.addEventListener("touchcancel", forget);
+    }, { passive: true });
+
+    // Turning the device moves everything the finger was on.
+    window.addEventListener("resize", cancel);
+
+    return {
+      cancel: cancel,
+      claimed: function () { return claimed; },
+      pressing: function () { return pressing; }
+    };
+  })();
+
+  // After all of them, because each asks another about the list.
   scrollMark.reset();
   split.start();
 
@@ -1314,8 +1504,10 @@
   });
 
   // A click moves the selection there, so switching between mouse and keyboard
-  // mid-list does not send the next j back to the top.
+  // mid-list does not send the next j back to the top. A swipe is not one: moving the
+  // selection can scroll the list, and the row is meant to stay where it was.
   document.addEventListener("click", function (event) {
+    if (rowSwipe.pressing()) return;
     var entry = event.target.closest ? event.target.closest(".entry") : null;
     if (!entry) return;
     var index = entries().indexOf(entry);
@@ -1376,6 +1568,10 @@
     document.addEventListener("touchmove", function (event) {
       if (event.touches.length !== 1) return;
       if (overlayTouch(event)) return;
+      if (rowSwipe.claimed()) {
+        reset();
+        return;
+      }
       // The end of the article beside the list is not the end of the list.
       if (split.on() && !split.inList(event.target)) return;
 
@@ -1493,6 +1689,11 @@
         return;
       }
 
+      if (rowSwipe.claimed()) {
+        release();
+        return;
+      }
+
       var dx = event.touches[0].clientX - startX;
       var dy = event.touches[0].clientY - startY;
 
@@ -1552,7 +1753,7 @@
   // as the pull at the end of a list: highlight the control, because there is one to
   // highlight. The page follows the finger as well, which the swipe established.
   (function () {
-    // The same distance the other two commit at.
+    // The same distance the others commit at.
     var threshold = 90;
 
     var tracking = false;
@@ -1596,6 +1797,11 @@
     document.addEventListener("touchmove", function (event) {
       if (!tracking) return;
       if (event.touches.length !== 1) {
+        release();
+        return;
+      }
+
+      if (rowSwipe.claimed()) {
         release();
         return;
       }

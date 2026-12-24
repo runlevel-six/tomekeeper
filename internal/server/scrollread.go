@@ -111,7 +111,7 @@ func (s *Server) handleMarkScrolledRead(w http.ResponseWriter, r *http.Request) 
 	// numbers correct themselves on the next page load as they always did.
 	s.sendUnreadTotal(w, r)
 
-	items := make([]any, 0, 2*len(marked))
+	items := make([]any, 0, len(actionsPlaces)*len(marked))
 	for _, m := range marked {
 		// Starred is false by construction — the query cannot mark a starred article
 		// — and Kept comes back from the write, so every field of the shared partial
@@ -124,9 +124,10 @@ func (s *Server) handleMarkScrolledRead(w http.ResponseWriter, r *http.Request) 
 			Kept:      m.Kept,
 			OOB:       true,
 		}
-		// And the article's own controls, in case one of these is open beside the
-		// list: marked unread there, say, and then scrolled past here.
-		items = append(items, row, row.counterpart())
+		// And the article's own sets, in case one of these is open beside the list:
+		// marked unread there, say, and then scrolled past here.
+		items = append(items, row)
+		items = append(items, row.elsewhere()...)
 	}
 	s.renderFragmentList(w, http.StatusOK, "actions", items)
 }

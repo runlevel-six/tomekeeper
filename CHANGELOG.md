@@ -36,6 +36,30 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+### Added
+
+- **A bar at the foot of the window while reading** on phones and portrait tablets,
+  below about 1050px: Back, Star, Keep, Read or Unread, and Next, in reach wherever the
+  article has been scrolled to. On a phone it takes the place of the tab bar while an
+  article is open. It works without JavaScript.
+- **Swipe a row of a list** right to star it or left to mark it read, and the same way
+  again to undo it. The row shows what letting go will do, and changes once it has gone
+  far enough. It works in every list with those buttons, including the one beside an
+  article, and the buttons stay. See the
+  [gesture reference](docs/reference/cli.md#touch-gestures).
+
+### Changed
+
+- Where the new bar shows, it has the only star, keep and read controls. The set above
+  the headline is on wider windows, as before.
+
+### Fixed
+
+- A row marked unread by hand in the moment after it was scrolled past is no longer
+  marked read again by the report of that scrolling.
+- At the largest text on the narrowest phones, a row's three buttons wrap instead of
+  running past its edge.
+
 ## [v1.8.0] — 2026-12-24
 
 **Adds migration 00028**, so this is a minor release: run the migration Job, then

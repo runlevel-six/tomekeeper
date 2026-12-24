@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
 
+import { rowSwipeChecks } from "./rowswipe.test.mjs";
 import { splitChecks } from "./split.test.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -172,6 +173,8 @@ function makeWorld({
       return [];
     },
     title: "(3) Unread — Tomekeeper",
+    // For what a swiped row uncovers, which no page here has a row to put it in.
+    createElement: (tag) => Object.assign(element({ tagName: tag.toUpperCase() }), { append() {}, remove() {} }),
   };
   const bodyListeners = new Map();
   body.addEventListener = (type, fn) => {
@@ -818,6 +821,10 @@ for (const tagName of ["INPUT", "TEXTAREA", "SELECT", "editable"]) {
 // --- the list and the article side by side ---------------------------------
 
 await splitChecks(check);
+
+// --- swiping a row ---------------------------------------------------------
+
+await rowSwipeChecks(check);
 
 // This block must stay last in the file. Cases appended after it run *after* the
 // report, so the count is short and a failure among them exits zero — which is how
