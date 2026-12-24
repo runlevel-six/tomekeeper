@@ -36,6 +36,12 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+## [v1.8.0] — 2026-12-24
+
+**Adds migration 00028**, so this is a minor release: run the migration Job, then
+apply. No extractor change. The migration adds three columns with defaults to `users`:
+`article_font`, `line_width` and `line_spacing`. Existing accounts get the defaults.
+
 ### Added
 
 - **The list and the open article side by side** on screens with room for both. From
@@ -57,8 +63,6 @@ happens, because it is the one change that wants a follow-up command
   saved choices. The defaults are how articles have always looked.
 - **A panel of every keyboard shortcut**, opened by `?` or by a **Keyboard shortcuts**
   button in the sidebar and on the settings page. The buttons work without JavaScript.
-- **There is a migration**: `00028` adds `article_font`, `line_width` and `line_spacing`
-  to `users`. Existing accounts get the defaults. Run the migration Job, then apply.
 
 ### Changed
 
@@ -1617,7 +1621,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.7.0...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.8.0...HEAD
+[v1.8.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.7.0...v1.8.0
 [v1.7.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.1...v1.7.0
 [v1.6.1]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.0...v1.6.1
 [v1.6.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.5.0...v1.6.0
