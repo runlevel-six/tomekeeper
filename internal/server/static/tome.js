@@ -18,6 +18,7 @@
 //   s       star or unstar
 //   m       mark read or unread
 //   /       jump to search
+//   ?       show every shortcut; while that is open, no other key does anything
 //   g then u / a / s / f / c   go to unread, everything, starred, feeds, categories
 (function () {
   "use strict";
@@ -255,11 +256,65 @@
     return { contains: contains, drawerOpen: drawerOpen };
   })();
 
-  // Whether a touch is the sidebar's and so no gesture of the page's: one that began
-  // there, or any while the drawer lies over the page. A touch keeps the target it
-  // began on, so this answers the same all the way through a drag.
-  function sidebarTouch(event) {
-    return sidebar.drawerOpen() || sidebar.contains(event.target);
+  // The panel that lists the shortcuts. It is markup, and its buttons open and close it
+  // without this. What the script adds is the ? key, and leaving everything else on the
+  // page alone while the panel is over it.
+  var shortcuts = (function () {
+    var panel = document.querySelector(".shortcuts");
+    var isOpen = false;
+
+    function contains(node) {
+      return !!(node && node.closest && node.closest(".shortcuts"));
+    }
+
+    // No panel on the page, or a browser without popovers.
+    if (!panel || !panel.showPopover) {
+      var no = function () { return false; };
+      return { contains: contains, isOpen: no, show: no };
+    }
+
+    // Where focus was when the panel opened. The browser puts it back there itself,
+    // except when the panel was opened from the sidebar's drawer: it does that only for
+    // the first of two popovers, and the reader would be left at the top of the page.
+    var opener = null;
+
+    // Open from before it is, so that a key pressed at once is already the panel's.
+    // Closed only when the toggle event says so, which is after the key press that
+    // closed it: see drawerOpen.
+    panel.addEventListener("beforetoggle", function (event) {
+      if (event.newState !== "open") return;
+      opener = document.activeElement;
+      isOpen = true;
+    });
+    panel.addEventListener("toggle", function (event) {
+      isOpen = event.newState === "open";
+      if (isOpen) return;
+      // Closed by a press on some other control, focus is that control's. Otherwise it
+      // is nowhere, or is still said to be in the panel that has just gone.
+      var at = document.activeElement;
+      if (opener && (!at || at === document.body || contains(at))) opener.focus({ preventScroll: true });
+      opener = null;
+    });
+
+    return {
+      contains: contains,
+      isOpen: function () { return isOpen; },
+      show: function () {
+        // Named as the source, focus in the open drawer keeps the drawer open behind
+        // the panel, as its button does.
+        panel.showPopover({ source: document.activeElement || undefined });
+        return true;
+      }
+    };
+  })();
+
+  // Whether a touch belongs to something lying over the page or beside it, and so is no
+  // gesture of the page's: one that began in the sidebar or the shortcuts, or any while
+  // the drawer or the shortcuts are open. A touch keeps the target it began on, so this
+  // answers the same all the way through a drag.
+  function overlayTouch(event) {
+    return sidebar.drawerOpen() || sidebar.contains(event.target) ||
+      shortcuts.isOpen() || shortcuts.contains(event.target);
   }
 
   // The list and the open article, side by side.
@@ -1133,6 +1188,14 @@
     if (typing(event.target)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
 
+    // With the shortcuts open every key is the browser's: Escape closes them, Enter
+    // presses their button, the arrows scroll them. None of it may reach the page
+    // behind, and neither may a g pressed before they opened.
+    if (shortcuts.isOpen()) {
+      awaitingGo = false;
+      return;
+    }
+
     if (awaitingGo) {
       awaitingGo = false;
       var destinations = {
@@ -1146,10 +1209,11 @@
       return;
     }
 
-    // Enter on a control in the sidebar, or on the button that opens it, is for that
-    // control. Below, it opens the selected entry and stops the browser acting on it.
+    // Enter on a control in the sidebar, or on a button that opens it or the shortcuts,
+    // is for that control. Below, it opens the selected entry and stops the browser
+    // acting on it.
     if (event.key === "Enter" && event.target && event.target.closest &&
-        event.target.closest(".sidebar, .sidebar-open")) return;
+        event.target.closest(".sidebar, .sidebar-open, .shortcuts-open")) return;
 
     // The same beside an article, where there are controls on both sides and focus is
     // often on one. A headline in the list is left out: Enter there opens it.
@@ -1238,6 +1302,12 @@
         event.preventDefault();
         window.location.href = "/search";
         break;
+
+      // The character and not the key it is on, which is a different one from layout to
+      // layout. Shift is how most of them type it, so Shift is not looked at.
+      case "?":
+        if (shortcuts.show()) event.preventDefault();
+        break;
       default:
         break;
     }
@@ -1305,7 +1375,7 @@
 
     document.addEventListener("touchmove", function (event) {
       if (event.touches.length !== 1) return;
-      if (sidebarTouch(event)) return;
+      if (overlayTouch(event)) return;
       // The end of the article beside the list is not the end of the list.
       if (split.on() && !split.inList(event.target)) return;
 
@@ -1402,7 +1472,7 @@
     document.addEventListener("touchstart", function (event) {
       release();
       if (event.touches.length !== 1) return;
-      if (sidebarTouch(event)) return;
+      if (overlayTouch(event)) return;
       // Back to a list that is already on screen is not somewhere to go.
       if (split.beside()) return;
       if (!backLink()) return;
@@ -1515,7 +1585,7 @@
     document.addEventListener("touchstart", function (event) {
       release();
       if (event.touches.length !== 1) return;
-      if (sidebarTouch(event)) return;
+      if (overlayTouch(event)) return;
       if (!atTop(event) || !control()) return;
 
       tracking = true;

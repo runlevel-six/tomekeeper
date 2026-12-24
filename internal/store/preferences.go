@@ -21,6 +21,10 @@ type Preferences struct {
 	// layout reflows the whole page under someone who has started reading it.
 	TextScale string
 
+	// Article is the typeface, column width and line spacing for articles. See
+	// articlestyle.go. In the first paint for the same reason.
+	Article ArticleStyle
+
 	// MarkReadOnScroll is whether an unread list marks articles read as they are
 	// scrolled past. Off unless the reader turned it on.
 	MarkReadOnScroll bool
@@ -40,20 +44,24 @@ type Preferences struct {
 //
 // A failure returns usable defaults alongside the error, so a caller that would
 // rather draw the page than fail it — which is every caller — does not have to
-// invent them. The default palette is 'auto' and automatic marking is off, which
-// is what a reader who has never opened the settings page has.
+// invent them. They are what a reader who has never opened the settings page has:
+// the 'auto' palette, the normal text size, articles set as they always were, and
+// automatic marking off.
 func (s *Store) GetPreferences(ctx context.Context, userID UserID) (Preferences, error) {
-	prefs := Preferences{Theme: "auto", TextScale: TextScaleNormal}
+	defaults := Preferences{Theme: "auto", TextScale: TextScaleNormal, Article: DefaultArticleStyle()}
+	prefs := defaults
 
 	var pollSeconds, retainSeconds *int64
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(theme, 'auto'), COALESCE(text_scale, 'normal'), mark_read_on_scroll,
+		SELECT COALESCE(theme, 'auto'), COALESCE(text_scale, 'normal'),
+		       article_font, line_width, line_spacing, mark_read_on_scroll,
 		       EXTRACT(EPOCH FROM default_poll_interval)::bigint,
 		       EXTRACT(EPOCH FROM retain_after_read)::bigint
 		FROM users WHERE id = $1`, userID,
-	).Scan(&prefs.Theme, &prefs.TextScale, &prefs.MarkReadOnScroll,
+	).Scan(&prefs.Theme, &prefs.TextScale,
+		&prefs.Article.Font, &prefs.Article.Width, &prefs.Article.Spacing, &prefs.MarkReadOnScroll,
 		&pollSeconds, &retainSeconds); err != nil {
-		return Preferences{Theme: "auto", TextScale: TextScaleNormal},
+		return defaults,
 			fmt.Errorf("reading preferences for user %d: %w", userID, err)
 	}
 	prefs.DefaultPollInterval = secondsToDuration(pollSeconds)

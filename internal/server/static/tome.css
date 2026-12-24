@@ -168,6 +168,31 @@
 :root[data-text="larger"] { --text-scale: 1.15; }
 :root[data-text="largest"] { --text-scale: 1.32; }
 
+/* How the reader wants articles set: the typeface, the widest the column may be, and
+   the space between the lines.
+
+   These are the article's own properties, and only the reader's rules read them.
+   --font-body and --measure are not involved: both are used well beyond articles, and
+   a choice about articles must not move a list or a settings label.
+
+   The defaults are what an article has without a choice, and the server writes an
+   attribute only for something else. Each step's value is written here and nowhere
+   else, as the text sizes' ratios are. */
+:root {
+  --reader-font: var(--font-body);
+  --reader-width: 1;
+  --reader-leading: 1.65;
+}
+/* Whatever the device has, so nothing is fetched for either. Inter is not among them,
+   although it is here: it is shipped in roman only, and an article's italics would be a
+   slant the browser invents. */
+:root[data-article-font="serif"] { --reader-font: ui-serif, Georgia, "Times New Roman", serif; }
+:root[data-article-font="sans"] { --reader-font: ui-sans-serif, system-ui, sans-serif; }
+:root[data-line-width="narrower"] { --reader-width: 0.85; }
+:root[data-line-width="wider"] { --reader-width: 1.2; }
+:root[data-line-spacing="tighter"] { --reader-leading: 1.5; }
+:root[data-line-spacing="looser"] { --reader-leading: 1.85; }
+
 /* A percentage, never a length: it multiplies whatever the browser's own default
    font size is, so a reader who has already asked their browser for larger text
    keeps that and scales from it. A px value here would silently overrule them. */
@@ -758,12 +783,16 @@ kbd {
    every viewport width and at every text-size step instead of the body growing away
    from its own captions. */
 .reader {
-  max-width: calc(44rem * var(--layout));
+  /* The reader's step scales the maximum and only that, so a wider column is still no
+     wider than the room there is for it. Through --layout like every width here, so the
+     text size does not move it. */
+  max-width: calc(44rem * var(--reader-width) * var(--layout));
   --reader-body: clamp(1.0625rem, 1rem + 0.35vw, 1.3rem);
   --reader-support: calc(var(--reader-body) * 0.8);
 }
 .reader header { border-bottom: 1px solid var(--rule); padding-bottom: 1rem; margin-bottom: 1.75rem; }
 .reader h1 {
+  font-family: var(--reader-font);
   margin-bottom: 0.6rem;
   /* Grown with the body, or the hierarchy closes up: a 25px heading over 21px of
      prose reads as emphasis rather than as a title. */
@@ -778,9 +807,14 @@ kbd {
 /* 17px on a phone up to 21px past about 1370px wide, which is where the column
    stops growing. The floor is what this used to be at every width. */
 .reader .body {
+  font-family: var(--reader-font);
   font-size: var(--reader-body);
-  line-height: 1.65;
+  line-height: var(--reader-leading);
 }
+/* The spacing is for prose. These keep the line height they had when it was the only
+   one; h1 and h2 have one of their own already. */
+.reader .body h3, .reader .body h4, .reader .body h5, .reader .body h6,
+.reader .body pre, .reader .body table { line-height: 1.65; }
 .reader .body p { margin: 0 0 1.15em; }
 .reader .body h2, .reader .body h3 { margin: 1.8em 0 0.5em; }
 .reader .body img { max-width: 100%; height: auto; display: block; margin: 1.5em auto; }
@@ -1101,6 +1135,10 @@ kbd {
   color: var(--ink);
 }
 .save-box input[type="url"]:focus-visible { border-color: var(--accent); outline: none; }
+
+/* The way to the keyboard shortcuts, on the settings page. */
+.keyboard { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); }
+.keyboard h2 { font-size: 1rem; }
 
 /* Taking the archive away, on the settings page. */
 .export { margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--rule); max-width: var(--measure); }
@@ -1608,6 +1646,20 @@ kbd {
   border-top: 1px solid var(--rule);
 }
 
+/* A button among links, because it opens something here instead of going anywhere. It
+   takes the links' shape so that it reads as one more row of the same list. */
+.sidebar .shortcuts-open {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--sidebar-row);
+  padding: 0.25rem 0.6rem;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.sidebar .shortcuts-open:focus-visible { outline-offset: -2px; }
+
 /* Names wrap rather than being cut short, and a feed listed by its address has no
    spaces to wrap at. */
 .sidebar-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
@@ -1829,6 +1881,81 @@ kbd {
   .split-view[data-list-hidden] .article-pane { padding-left: 1.25rem; }
 }
 
+/* ---------------------------------------------------------------------------
+ * The keyboard shortcuts, in a panel over the page.
+ *
+ * A popover like the sidebar's drawer, and for the same reason: opening, closing,
+ * Escape and a press elsewhere are the browser's own. Everything that draws it is
+ * under :popover-open, so a browser that does not know popovers shows nothing.
+ * ------------------------------------------------------------------------- */
+.shortcuts { display: none; }
+
+.shortcuts:popover-open {
+  display: block;
+  position: fixed;
+  /* Centered in what is left once the device has taken its edges. The maximums say the
+     same thing again, because an automatic margin will not hold a box in by itself. */
+  inset: calc(1rem + env(safe-area-inset-top, 0px)) calc(1rem + env(safe-area-inset-right, 0px))
+    calc(1rem + env(safe-area-inset-bottom, 0px)) calc(1rem + env(safe-area-inset-left, 0px));
+  margin: auto;
+  width: calc(28rem * var(--layout));
+  max-width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+  height: fit-content;
+  max-height: calc(100vh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - 2rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  /* Reaching the end of it must not start scrolling the page behind. */
+  overscroll-behavior: contain;
+  padding: 0 1.25rem 1.25rem;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+/* Focus is put on the panel so that the keys scroll it and a screen reader reads it. It
+   is not a control. */
+.shortcuts:focus { outline: none; }
+/* A literal color, as the sidebar's is. */
+.shortcuts::backdrop { background: rgb(0 0 0 / 0.4); }
+
+/* Stays at the top while the rest scrolls, so there is always a way out in sight. */
+.shortcuts-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0 0.75rem;
+  background: var(--surface);
+}
+.shortcuts h2 { margin: 0; font-size: 1.05rem; }
+.shortcuts h3 {
+  margin: 1rem 0 0.35rem;
+  font-size: 0.74rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.shortcuts dl { margin: 0; }
+.shortcuts dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 5fr);
+  gap: 0.75rem;
+  padding: 0.3rem 0;
+  border-top: 1px solid var(--rule);
+}
+.shortcuts dd { margin: 0; }
+.shortcuts kbd { font-size: 0.9em; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .shortcuts:popover-open { animation: shortcuts-in 160ms ease-out; }
+}
+@keyframes shortcuts-in { from { opacity: 0; } }
+
 /* Pages that are a document with sections rather than a list of articles:
    Settings, Accounts, the explanation of one extraction, the audit, the reprocess
    page, and the one-off set-a-password page.
@@ -1948,6 +2075,16 @@ kbd {
   font-family: var(--font-ui);
   font-size: 0.92rem;
 }
+
+/* The sample of article text beside the choices about it. Only the frame is here: what
+   is inside carries the article's own classes and is styled by the article's rules. */
+.article-sample {
+  margin: 0 0 2rem;
+  padding: 1.25rem 0 0;
+  border-top: 1px solid var(--rule);
+}
+.article-sample .reader { margin: 0; }
+.article-sample .body p { margin-bottom: 0; }
 
 .swatches {
   list-style: none;

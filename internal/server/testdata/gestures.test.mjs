@@ -124,6 +124,15 @@ function makeWorld({
   sidebar.hidePopover = () => toggleDrawer("closed");
   const sideLink = element({ tagName: "A" });
   sideLink.closest = (sel) => (sel.includes(".sidebar") ? sidebar : null);
+  // The shortcuts panel. A browser opens it when asked, and says so before and after.
+  const panel = element({ className: "shortcuts" });
+  const togglePanel = (newState) => {
+    panel.listeners.get("beforetoggle")({ newState });
+    panel.listeners.get("toggle")({ newState });
+  };
+  panel.showPopover = () => { navigated.push("shortcuts"); togglePanel("open"); };
+  const panelText = element({ tagName: "DD" });
+  panelText.closest = (sel) => (sel.includes(".shortcuts") ? panel : null);
   const toggleDrawer = (newState) => sidebar.listeners.get("toggle")({ newState });
 
   // What the page asked the server for, and timers that run when a test says so.
@@ -149,6 +158,7 @@ function makeWorld({
       if (sel === ".chrome") return chrome;
       if (sel === ".stream[data-mark-on-scroll]") return null;
       if (sel === ".sidebar") return sidebar;
+      if (sel === ".shortcuts") return panel;
       return null;
     },
     querySelectorAll(sel) {
@@ -233,9 +243,9 @@ function makeWorld({
   }
 
   // key presses one key and reports whether the page took it from the browser.
-  function key(name, target = proseNode) {
+  function key(name, target = proseNode, extra = {}) {
     let taken = false;
-    const event = { key: name, target, preventDefault() { taken = true; } };
+    const event = { key: name, target, ...extra, preventDefault() { taken = true; } };
     (listeners.get("keydown") || []).forEach((h) => h(event));
     return taken;
   }
@@ -260,7 +270,7 @@ function makeWorld({
 
   return {
     key, becomeVisible, settle, runTimers, resize, toggleDrawer, requests, storage,
-    sideBadge, sideLink, feedCount, categoryCount, details, summary,
+    togglePanel, panelText, element, sideBadge, sideLink, feedCount, categoryCount, details, summary,
     setCounts(next) { counts = next; },
     fire, fireOn, navigated, article, streamEnd, chrome, navBadge, tabBadge,
     get title() { return document.title; },
@@ -722,6 +732,87 @@ const someCounts = { total: 9, feeds: { 7: 5 }, categories: { 4: 6 } };
   check("no storage costs only the remembering", w.feedCount.textContent, "5");
   const odd = makeWorld({ page: "list", storage: new Map([["tome:open-categories", "{nonsense"]]) });
   check("unreadable storage is ignored", odd.details.open, false);
+}
+
+// --- the keyboard shortcuts ------------------------------------------------
+
+{
+  const w = makeWorld();
+  check("? is the page's", w.key("?"), true);
+  check("and opens the shortcuts", w.navigated.join(","), "shortcuts");
+  const shifted = makeWorld();
+  shifted.key("?", undefined, { shiftKey: true });
+  check("with Shift held too, which is how most layouts type it", shifted.navigated.join(","), "shortcuts");
+  // The same key without Shift is another character, and another shortcut.
+  const slash = makeWorld();
+  slash.key("/");
+  check("/ is still search", slash.navigated.length + " " + slash.href, "0 /search");
+  const control = makeWorld();
+  check("with Control held it is the browser's", control.key("?", undefined, { ctrlKey: true }), false);
+}
+
+for (const tagName of ["INPUT", "TEXTAREA", "SELECT", "editable"]) {
+  const w = makeWorld();
+  const field = w.element({ tagName });
+  field.isContentEditable = tagName === "editable";
+  check(`? in ${tagName} is typed`, w.key("?", field, { shiftKey: true }), false);
+  check(`and in ${tagName} opens nothing`, w.navigated.length, 0);
+}
+
+{
+  const w = makeWorld();
+  w.key("?");
+  w.navigated.length = 0;
+  const taken = ["j", "k", "o", "n", "p", "u", "l", "r", "s", "m", "/", "?", "g", "a", "Enter",
+    "ArrowDown", "ArrowUp", "Escape"].filter((name) => w.key(name));
+  check("with the shortcuts open every key is the browser's", taken.join(), "");
+  check("and none goes anywhere", w.navigated.length + w.href, "0");
+  w.togglePanel("closed");
+  w.key("Escape");
+  check("Escape goes back again once they are closed", w.navigated.join(","), "up");
+}
+
+{
+  // Half of a two-key shortcut, and then the panel by its button.
+  const w = makeWorld();
+  w.key("g");
+  w.togglePanel("open");
+  w.key("x");
+  w.togglePanel("closed");
+  w.key("a");
+  check("a g from before the shortcuts opened is forgotten", w.href, "");
+}
+
+{
+  const w = makeWorld();
+  const button = w.element({ tagName: "BUTTON" });
+  button.closest = (sel) => (sel.includes(".shortcuts-open") ? button : null);
+  check("Enter on a button that opens them is left to the browser", w.key("Enter", button), false);
+}
+
+{
+  // Each gesture as the cases above perform it, starting in the panel; and again
+  // anywhere while it is open. The first is asked with the panel shut, because a drag
+  // can outlast it.
+  for (const [what, open] of [["starting in the panel", false], ["beside the open panel", true]]) {
+    const world = (options) => {
+      const w = makeWorld(options);
+      if (open) w.togglePanel("open");
+      w.from = open ? {} : { target: w.panelText };
+      return w;
+    };
+    const drag = (w, from, to) => {
+      w.fire("touchstart", [from], w.from);
+      w.fire("touchmove", [to], w.from);
+      w.moved = w.chrome.hasAttribute("data-pulling") || w.article.hasAttribute("data-swiping") ||
+        w.streamEnd.hasAttribute("data-pulling");
+      w.fire("touchend", [to], w.from);
+      return `${w.moved} ${w.navigated.length} ${w.href}`;
+    };
+    check(`a swipe ${what} does nothing`, drag(world(), [20, 400], [140, 405]), "false 0 ");
+    check(`a pull down ${what} does nothing`, drag(world({ scrollY: 0 }), [200, 100], [202, 200]), "false 0 ");
+    check(`a pull up ${what} does nothing`, drag(world({ page: "list" }), [200, 800], [200, 700]), "false 0 ");
+  }
 }
 
 // --- the list and the article side by side ---------------------------------

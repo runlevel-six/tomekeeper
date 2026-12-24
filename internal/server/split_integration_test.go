@@ -43,7 +43,7 @@ func (rd *reader) scriptPost(method, path, target string, form url.Values) *http
 
 var (
 	elementID    = regexp.MustCompile(`\sid="([^"]+)"`)
-	documentPart = regexp.MustCompile(`(?i)<!doctype|<html|<head>|<body|<main|class="chrome"|class="sidebar"|class="tabbar"`)
+	documentPart = regexp.MustCompile(`(?i)<!doctype|<html|<head>|<body|<main|class="chrome"|class="sidebar"|class="tabbar"|id="shortcuts"`)
 	readerPart   = regexp.MustCompile(`(?s)<article class="reader".*?</article>`)
 )
 

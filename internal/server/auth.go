@@ -197,6 +197,12 @@ type loginPage struct {
 	// been the alternative.
 	TextScale string
 
+	// The three article choices are empty for the same reasons again: base.html reads
+	// them, and there is no reader here to have made them.
+	ArticleFont string
+	LineWidth   string
+	LineSpacing string
+
 	// Unread is likewise always zero, and here for the same reason: base.html
 	// puts the count in the page title, and an unread tally is exactly the sort
 	// of thing a sign-in page must not be able to tell an anonymous visitor.

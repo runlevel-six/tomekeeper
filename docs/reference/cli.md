@@ -886,7 +886,7 @@ is there — the same reasoning that makes another reader's article not-found.
 | `GET /attention/audit` | Bodies that may not be the article they claim to be: three lenses over what this reader reads. Its own page rather than a section of the queue above, because the lenses cost about a second on a real archive. Read-only. |
 | `GET /reprocess` | Re-extract this reader's archive from the pages already stored. Counts what would move before anything is queued. |
 | `POST /reprocess` | Queues it. `whose=mine` or `whose=household` (administrators only, refused rather than downgraded), `scope=stale` or `scope=all`. |
-| `GET /settings` | Palette, reading preferences, the export download, and the two pages above |
+| `GET /settings` | Palette, text size, how articles are set, reading preferences, the keyboard shortcuts, the export download, and the two pages above |
 | `GET /users` | Accounts. Administrators only. `?delete=<id>` asks before removing one. |
 | `POST /users` | Creates an account with no password. |
 | `POST /users/{id}/link` | Issues a single-use setup link and shows it once. |
@@ -921,7 +921,7 @@ is there — the same reasoning that makes another reader's article not-found.
 | `POST /domain-rules/reprocess` | Queue re-extraction of one domain. `domain=`. |
 | `POST /feeds/import` | Subscribe to everything in an uploaded OPML file |
 | `POST /feeds/refresh` | Bring every enabled feed forward to due |
-| `POST /settings` | Save preferences. `palette=`, `mode=`, `mark_on_scroll=` and `poll_every=`. Posts every preference it holds, so an absent field is read as off or automatic. |
+| `POST /settings` | Save preferences. `palette=`, `mode=`, `text_size=`, `article_font=`, `line_width=`, `line_spacing=`, `mark_on_scroll=` and `poll_every=`. Posts every preference it holds, so an absent field is read as off, automatic, or the default step. |
 | `GET /login`, `POST /login`, `POST /logout` | Session |
 | `POST /fever/` | The Fever sync API for mobile clients. Its own credential; see below. |
 | `GET /assets/…` | Archived images, from `TOME_BLOB_ROOT`. A session, or a `sig=` this service issued. |
@@ -1382,7 +1382,8 @@ one number moves every view: titles, bodies, list rows and labels.
 **Layout widths deliberately do not move.** They are pinned to the widest step's
 value and divided back out by whatever scale is in force, so a column depends on
 the reader's browser font size but not on their chosen text size — change the text
-size and the text changes, nothing else. That is a preference, chosen after using
+size and the text changes, nothing else. An article's column has a
+[setting of its own](#article-font-line-width-and-line-spacing). That is a preference, chosen after using
 it, and it is worth writing down what it costs: the measure is no longer constant,
 so the largest step gives nearer 52 characters per line than 68. A stable layout
 was preferred to a stable measure.
@@ -1404,6 +1405,35 @@ step. Four distinct levels were tried and do not fit: on a phone the supporting
 sizes have to live between about 13 and 18 pixels, and four steps in that range are
 1.05 apart. That is what the previous four *were*, unintentionally — 12.8px, 13.6,
 13.6 and 14.2 — and they read as one size with rounding errors.
+
+### Article font, line width and line spacing
+
+Three more named steps on `users`, saved by the same form as the text size and rendered
+into the first paint the same way, as attributes on `<html>`. A default is absent from
+the markup, and a missing or unknown value in the form is stored as the default.
+
+| Setting | Attribute | Steps |
+|---|---|---|
+| Article font | `data-article-font` | Literata (default), `serif`, `sans` |
+| Line width | `data-line-width` | `narrower` 0.85, Normal 1 (default), `wider` 1.2 |
+| Line spacing | `data-line-spacing` | `tighter` 1.5, Normal 1.65 (default), `looser` 1.85 |
+
+They apply to the article: its title and body in the chosen font, the width of its
+column, and the line height of its prose. That is the same on an article's own page and
+[beside its list](#the-list-beside-the-article). Lists, navigation, the settings page and
+everything else keep the type they have. So do headings, code blocks and tables for the
+line height, and code for its monospace font.
+
+**Device serif** and **Device sans** are whatever the device has, and download nothing.
+Inter is not offered, although the interface uses it: only its upright style is shipped,
+so an article's italics would be a slant the browser invents.
+
+The line width is a ratio of the column's **maximum**. The column is never wider than the
+room there is, so on a phone, or beside a list in a narrow window, the steps may all look
+the same. Like every width it does not move with the text size.
+
+The settings page shows a sample paragraph, set by the article's own rules with the saved
+choices. It changes when the form is saved.
 
 ### `tome prune` — collect what unsubscribing left behind
 
@@ -1501,8 +1531,9 @@ mostly-downward one at the top is the refresh, and a drag that turns into a scro
 neither. Deciding at the end would let a long diagonal satisfy two of them at once
 and navigate twice.
 
-A touch that begins in the [sidebar](#the-sidebar) is none of these, and nor is any
-while its drawer is open.
+A touch that begins in the [sidebar](#the-sidebar) or the
+[keyboard shortcuts](#keyboard) is none of these, and nor is any while the drawer or the
+shortcuts are open.
 
 [Beside its list](#the-list-beside-the-article), an article and the list scroll
 separately, and the gestures follow the one the touch began in. Pulling down reloads
@@ -1659,6 +1690,9 @@ is marked, with its category open, and still is on an article opened from that l
 Which categories were left open is kept in the browser's `localStorage`, as category
 ids and never names.
 
+Below the sections is a **Keyboard shortcuts** button, which opens
+[the list of them](#keyboard).
+
 It is one `<nav>` with the `popover` attribute, so the drawer and every link work with
 JavaScript off. What needs the script is the unread counts and the remembering.
 
@@ -1734,9 +1768,19 @@ pages, which want rows rather than a document.
 | `j` past an entry | Also marks it read, when marking on scroll is on |
 | `/` | Search |
 | `g` then `u` `a` `s` `f` `c` | Go to unread, everything, starred, feeds, categories |
+| `?` | Show the keyboard shortcuts |
 
 Every one of these presses a control the page has already drawn, so a shortcut can
-never reach somewhere there was no visible way to.
+never reach somewhere there was no visible way to. None does anything while a field is
+being typed in.
+
+`?` opens a panel that lists all of them. It goes by the character and not the key, so it
+works on layouts where that needs `Shift` and on those where it does not. The **Keyboard
+shortcuts** buttons in the [sidebar](#the-sidebar) and on the settings page open the same
+panel, and do so with JavaScript off. `Escape`, its **Close** button or a press outside
+closes it. While it is open `Escape` closes only the panel, the other shortcuts do
+nothing, and focus returns afterwards to where it was. Every signed-in page carries the
+panel once; the sign-in page has none.
 
 With an article open [beside its list](#the-list-beside-the-article), some of them have
 two places to act:

@@ -412,10 +412,13 @@ func (s *Server) handleDeleteMyAccount(w http.ResponseWriter, r *http.Request) {
 // particular — there is no session here — so it carries none of the signed-in
 // chrome.
 type setPasswordPage struct {
-	User      any
-	Theme     string
-	TextScale string
-	Unread    int64
+	User        any
+	Theme       string
+	TextScale   string
+	ArticleFont string
+	LineWidth   string
+	LineSpacing string
+	Unread      int64
 
 	// IsAdmin is always false here and exists because base.html reads it. See
 	// loginPage, which carries the same set of fields for the same reason.

@@ -323,6 +323,47 @@ export async function splitChecks(check) {
     check("and closes nothing", w.shown, "3");
   }
 
+  {
+    const w = open();
+    await w.click(w.link(3));
+    const heading = w.document.activeElement;
+    const before = [w.pushes.length, w.requests.length, w.pressed.length].join();
+    check("? is the page's beside an article", await w.key("?", undefined, { shiftKey: true }), true);
+    check("and opens the shortcuts", w.panelOpen, true);
+    for (const name of ["j", "k", "o", "Enter", "n", "p", "u", "l", "s", "m", "r", "/", "ArrowDown", "Escape"]) {
+      check(`with them open ${name} is the browser's`, await w.key(name), false);
+    }
+    check("the article stays open beside its list", w.shown + " " + w.listShows + " " + w.selected, "3 true 3");
+    check("and nothing was asked for, pressed or left",
+      [w.pushes.length, w.requests.length, w.pressed.length].join() + " " + w.left.length, before + " 0");
+    w.setPanel("closed");
+    check("focus is back in the article", w.document.activeElement, heading);
+
+    await w.key("l");
+    await w.key("?");
+    await w.key("Escape");
+    check("nor does Escape show a hidden list", w.listShows, false);
+    w.setPanel("closed");
+    await w.key("Escape");
+    check("closed, Escape is the page's again", w.listShows + " " + w.shown, "true 3");
+  }
+
+  {
+    // The browser gives focus back for the first popover only.
+    const w = open();
+    const button = w.$(".shortcuts-open");
+    w.drawer("open");
+    button.focus();
+    w.setPanel("open");
+    w.setPanel("closed");
+    check("opened from the drawer, focus goes back to its button", w.document.activeElement, button);
+
+    w.setPanel("open");
+    w.document.activeElement = w.link(2);
+    w.setPanel("closed");
+    check("focus the reader has put elsewhere stays there", w.document.activeElement, w.link(2));
+  }
+
   for (const [what, options] of Object.entries({
     "an article from nowhere": { page: "bare" },
     "an article below 66em": { page: "article", width: narrow },

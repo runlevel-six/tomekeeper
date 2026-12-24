@@ -47,6 +47,14 @@ type pageData struct {
 	// size on its own.
 	TextScale string
 
+	// ArticleFont, LineWidth and LineSpacing are the values for <html
+	// data-article-font>, <html data-line-width> and <html data-line-spacing>, in the
+	// first paint for the same reason. Every page has them and only article text, and
+	// the sample of it on the settings page, looks any different for it.
+	ArticleFont string
+	LineWidth   string
+	LineSpacing string
+
 	// MarkReadOnScroll is the reader's preference, not a decision about this page:
 	// which lists act on it is the list's own business. Off unless they turned it
 	// on.
@@ -126,6 +134,9 @@ func (s *Server) fragmentPageData(r *http.Request, nav string) pageData {
 	} else {
 		d.Theme = prefs.Theme
 		d.TextScale = prefs.TextScale
+		d.ArticleFont = prefs.Article.Font
+		d.LineWidth = prefs.Article.Width
+		d.LineSpacing = prefs.Article.Spacing
 		d.MarkReadOnScroll = prefs.MarkReadOnScroll
 		d.DefaultPollInterval = prefs.DefaultPollInterval
 		d.RetainAfterRead = prefs.RetainAfterRead
