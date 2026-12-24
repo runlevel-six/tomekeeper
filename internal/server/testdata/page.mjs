@@ -330,7 +330,8 @@ export function open({
     if (document.activeElement === this) document.activeElement = body;
   };
   // The shortcuts, as a browser opens and closes them: focus goes in, and comes back out
-  // unless the drawer is open underneath. The panel hears of it before and after.
+  // unless the drawer is open underneath. Then it is still in the panel when the panel
+  // hears that it has closed, and only afterwards nowhere.
   const panel = document.querySelector(".shortcuts");
   let drawerOpen = false;
   let before = null;
@@ -339,10 +340,11 @@ export function open({
     if (newState === "open") {
       before = drawerOpen ? null : document.activeElement;
       document.activeElement = panel;
-    } else if (panel.contains(document.activeElement)) {
-      document.activeElement = before || body;
+    } else if (before && panel.contains(document.activeElement)) {
+      document.activeElement = before;
     }
     panel.hear("toggle", { newState });
+    if (newState === "closed" && panel.contains(document.activeElement)) document.activeElement = body;
     state.panel = newState;
   }
   panel.showPopover = () => setPanel("open");

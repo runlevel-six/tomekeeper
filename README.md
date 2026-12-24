@@ -24,8 +24,8 @@ What is there:
   archive, browsing by category, starred and a manual reading list. Unread and
   Everything narrow to one category, so "what is new in the comics" is a list of its
   own. Any list can be marked read in one go — scoped to that list, and it tells you
-  how many before it does it. Keyboard-driven throughout; no build step, no CDN, no
-  JavaScript required for anything but the shortcuts.
+  how many before it does it. Keyboard-driven throughout, and `?` lists every key; no
+  build step, no CDN, no JavaScript required for anything but the shortcuts.
 - **Saving by hand.** Paste a URL and it is fetched, extracted and archived like
   anything a feed brought.
 - **Taking it away again.** A download on the settings page, or `tome export` —
@@ -83,7 +83,8 @@ What is there:
 
 - **Looking at it for hours.** Six palettes plus the neutral one it starts with,
   each following your system light/dark preference or pinned to one, chosen from a
-  settings page. Optionally, articles mark themselves read as you scroll past them
+  settings page, with the text size and, for articles, the font, line width and line
+  spacing. Optionally, articles mark themselves read as you scroll past them
   on the unread lists — off by default, and never for anything starred or saved.
 - **Running it.** Kubernetes manifests that stand up the service, its worker, its
   PostgreSQL, a migration Job and a nightly backup CronJob, plus Prometheus metrics

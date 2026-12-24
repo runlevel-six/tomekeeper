@@ -171,8 +171,9 @@
 /* How the reader wants articles set: the typeface, the widest the column may be, and
    the space between the lines.
 
-   These are the article's own properties, and only the reader's rules read them. --font-body and --measure are not involved: both are used well beyond
-   articles, and a choice about articles must not move a list or a settings label.
+   These are the article's own properties, and only the reader's rules read them.
+   --font-body and --measure are not involved: both are used well beyond articles, and
+   a choice about articles must not move a list or a settings label.
 
    The defaults are what an article has without a choice, and the server writes an
    attribute only for something else. Each step's value is written here and nowhere

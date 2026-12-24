@@ -50,6 +50,15 @@ happens, because it is the one change that wants a follow-up command
 - `GET /list?from=`, one list without the page around it, for the signed-in reader. An
   article opened as a page of its own asks for its list there, only on a wide screen
   and only while the list is showing.
+- **Article font, line width and line spacing** on the settings page, beside the text
+  size: Literata or the device's own serif or sans; narrower, normal or wider; tighter,
+  normal or looser. They apply to articles only, on their own page and beside the list,
+  and follow the account from one device to another. The page shows a sample with the
+  saved choices. The defaults are how articles have always looked.
+- **A panel of every keyboard shortcut**, opened by `?` or by a **Keyboard shortcuts**
+  button in the sidebar and on the settings page. The buttons work without JavaScript.
+- **There is a migration**: `00028` adds `article_font`, `line_width` and `line_spacing`
+  to `users`. Existing accounts get the defaults. Run the migration Job, then apply.
 
 ### Changed
 

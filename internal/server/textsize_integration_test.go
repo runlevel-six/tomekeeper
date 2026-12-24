@@ -49,6 +49,31 @@ func TestTheTextSizeIsInTheFirstPaint(t *testing.T) {
 	}
 }
 
+// The size and the article choices are saved by one form and written on one element, so
+// each has to be there whatever the other is.
+func TestTheTextSizeAndTheArticleChoicesAreIndependent(t *testing.T) {
+	rd, _ := readingFixture(t)
+
+	for _, c := range []struct{ size, width, want string }{
+		{store.TextScaleLargest, store.LineWidthNarrower, `<html lang="en" data-text="largest" data-line-width="narrower">`},
+		{store.TextScaleLargest, store.LineWidthNormal, `<html lang="en" data-text="largest">`},
+		{store.TextScaleNormal, store.LineWidthNarrower, `<html lang="en" data-line-width="narrower">`},
+	} {
+		if rec := rd.do(http.MethodPost, "/settings", url.Values{
+			"palette": {"auto"}, "mode": {"auto"},
+			"text_size":  {c.size},
+			"line_width": {c.width},
+			"poll_every": {""},
+		}); rec.Code != http.StatusOK {
+			t.Fatalf("POST /settings = %d, want 200", rec.Code)
+		}
+		if body := rd.body("/"); !strings.Contains(body, c.want) {
+			t.Errorf("text size %s and line width %s did not give %s:\n%s",
+				c.size, c.width, c.want, body[:min(len(body), 300)])
+		}
+	}
+}
+
 // Every page, not only the one the setting was saved from: the size is chrome, and
 // a reader who set it once should not find it applying to some views and not others.
 func TestTheTextSizeIsOnEveryView(t *testing.T) {
@@ -222,5 +247,20 @@ func TestLayoutWidthsDoNotMoveWithTheTextSize(t *testing.T) {
 
 	if !strings.Contains(css, "--measure: calc(34rem * var(--layout))") {
 		t.Error("the shared measure still scales with the text size")
+	}
+
+	// The article's own maximum has a second factor, the reader's line width. That has
+	// to be a bare ratio: a length would bring back a width that moves with the type.
+	if !strings.Contains(css, "max-width: calc(44rem * var(--reader-width) * var(--layout))") {
+		t.Error("the article's width is not scaled through the layout factor")
+	}
+	steps := regexp.MustCompile(`--reader-width:\s*([^;}]*)`).FindAllStringSubmatch(css, -1)
+	if len(steps) != len(store.LineWidths()) {
+		t.Errorf("found %d line widths in the stylesheet, want %d", len(steps), len(store.LineWidths()))
+	}
+	for _, m := range steps {
+		if !regexp.MustCompile(`^\d+(\.\d+)?$`).MatchString(m[1]) {
+			t.Errorf("a line width is %q, want a ratio with no unit", m[1])
+		}
 	}
 }

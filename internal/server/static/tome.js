@@ -289,9 +289,10 @@
     panel.addEventListener("toggle", function (event) {
       isOpen = event.newState === "open";
       if (isOpen) return;
-      // Closed by a press on some other control, focus is that control's.
+      // Closed by a press on some other control, focus is that control's. Otherwise it
+      // is nowhere, or is still said to be in the panel that has just gone.
       var at = document.activeElement;
-      if (opener && (!at || at === document.body)) opener.focus({ preventScroll: true });
+      if (opener && (!at || at === document.body || contains(at))) opener.focus({ preventScroll: true });
       opener = null;
     });
 
@@ -1209,7 +1210,8 @@
     }
 
     // Enter on a control in the sidebar, or on a button that opens it or the shortcuts,
-    // is for that control. Below, it opens the selected entry and stops the browser acting on it.
+    // is for that control. Below, it opens the selected entry and stops the browser
+    // acting on it.
     if (event.key === "Enter" && event.target && event.target.closest &&
         event.target.closest(".sidebar, .sidebar-open, .shortcuts-open")) return;
 
