@@ -173,6 +173,14 @@ it; if they cannot, they delete that line or do not merge. Pushes to master are
 checked as strictly as before, so AI-written commits never reach it without a
 person's sign-off.
 
+This depends on the repository's settings: it must allow squash merging only,
+with the default commit message set to "Pull request title and description"
+(GitHub: Settings, General, Pull Requests). Before confirming a merge, the
+maintainer checks that the message still ends with their `Signed-off-by` line. If
+a merge lands without one, the check fails on master and no edge image is
+published. The check covers only newly pushed commits, so a later, correctly
+signed merge passes; published history is not rewritten.
+
 ## License
 
 By contributing, you agree your contributions are licensed under the GNU Affero
