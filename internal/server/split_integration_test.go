@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -261,14 +262,14 @@ func TestWhichPagesHaveTwoHalves(t *testing.T) {
 	}
 }
 
-// Whichever set of controls is pressed, the answer redraws both.
-func TestAChangeIsShownInBothPlaces(t *testing.T) {
+// Whichever set of controls is pressed, the answer redraws every one.
+func TestAChangeIsShownInEveryPlace(t *testing.T) {
 	rd, tr := readingFixture(t)
 	id := idString(tr.aliceOnly)
-	row, article := "actions-"+id, "reader-actions-"+id
+	sets := []string{"actions-" + id, "reader-actions-" + id, "bar-actions-" + id}
 
 	for _, what := range []string{"star", "keep", "read"} {
-		for target, other := range map[string]string{row: article, article: row} {
+		for _, target := range sets {
 			for _, on := range []string{"true", "false"} {
 				rec := rd.scriptPost(http.MethodPost, "/articles/"+id+"/"+what, target, url.Values{"on": {on}})
 				if rec.Code != http.StatusOK {
@@ -277,15 +278,24 @@ func TestAChangeIsShownInBothPlaces(t *testing.T) {
 				body := rec.Body.String()
 
 				ids := elementID.FindAllStringSubmatch(body, -1)
-				if len(ids) != 2 || ids[0][1] != target || ids[1][1] != other {
-					t.Fatalf("%s from %s answered with %v, want the target and then %s:\n%s", what, target, ids, other, body)
+				if len(ids) != len(sets) || ids[0][1] != target {
+					t.Fatalf("%s from %s answered with %v, want the target and then the others:\n%s", what, target, ids, body)
 				}
-				main, oob, _ := strings.Cut(body, `id="`+other+`"`)
-				if strings.Contains(main, "hx-swap-oob") || strings.Count(oob, `hx-swap-oob="true"`) != 1 {
-					t.Errorf("%s from %s: only the other set should be out of band:\n%s", what, target, body)
-				}
-				if a, b := strings.Count(main, `aria-pressed="true"`), strings.Count(oob, `aria-pressed="true"`); a != b {
-					t.Errorf("%s from %s: the two sets disagree:\n%s", what, target, body)
+				drawn := strings.Split(body, `<span class="actions" id="`)[1:]
+				for _, set := range sets {
+					i := slices.IndexFunc(drawn, func(d string) bool { return strings.HasPrefix(d, set+`"`) })
+					if i < 0 {
+						t.Fatalf("%s from %s: no %s:\n%s", what, target, set, body)
+					}
+					if oob := strings.Contains(drawn[i], `hx-swap-oob="true"`); oob != (set != target) {
+						t.Errorf("%s from %s: %s out of band = %v:\n%s", what, target, set, oob, body)
+					}
+					if !strings.Contains(drawn[i], `hx-target="#`+set+`"`) {
+						t.Errorf("%s from %s: %s does not replace itself:\n%s", what, target, set, body)
+					}
+					if a, b := strings.Count(drawn[0], `aria-pressed="true"`), strings.Count(drawn[i], `aria-pressed="true"`); a != b {
+						t.Errorf("%s from %s: %s disagrees with it:\n%s", what, target, set, body)
+					}
 				}
 
 				trigger := rec.Header().Get("HX-Trigger")
@@ -304,19 +314,19 @@ func TestAChangeIsShownInBothPlaces(t *testing.T) {
 	}
 }
 
-func TestAScrolledBatchIsShownInBothPlaces(t *testing.T) {
+func TestAScrolledBatchIsShownInEveryPlace(t *testing.T) {
 	rd, tr := readingFixture(t)
 	enableScrollMarking(t, rd)
 	id := idString(tr.aliceOnly)
 
 	body := scrolledPast(rd, id).Body.String()
-	for _, want := range []string{`id="actions-` + id + `"`, `id="reader-actions-` + id + `"`} {
+	for _, want := range []string{`id="actions-` + id + `"`, `id="reader-actions-` + id + `"`, `id="bar-actions-` + id + `"`} {
 		if strings.Count(body, want) != 1 {
 			t.Errorf("no %s in the response:\n%s", want, body)
 		}
 	}
-	if got := strings.Count(body, `hx-swap-oob="true"`); got != 2 {
-		t.Errorf("%d out-of-band sets, want 2:\n%s", got, body)
+	if got := strings.Count(body, `hx-swap-oob="true"`); got != 3 {
+		t.Errorf("%d out-of-band sets, want 3:\n%s", got, body)
 	}
 }
 
@@ -325,9 +335,11 @@ func TestAnArticleBesideItsRowSharesNoID(t *testing.T) {
 	rd, tr := readingFixture(t)
 
 	list := rd.body("/all")
-	article := readerPart.FindString(rd.script("/articles/" + idString(tr.aliceOnly) + "?from=all&pane=1").Body.String())
-	if article == "" {
-		t.Fatal("no article in the fragment")
+	fragment := rd.script("/articles/" + idString(tr.aliceOnly) + "?from=all&pane=1").Body.String()
+	// Without its row's controls, which the script takes out: they replace the list's.
+	article, _, found := strings.Cut(fragment, `<span class="actions" id="actions-`)
+	if !found || !strings.Contains(article, `class="reader-bar"`) {
+		t.Fatalf("the fragment is not an article, its bar and then its row's controls:\n%s", fragment)
 	}
 
 	seen := map[string]bool{}
@@ -337,7 +349,9 @@ func TestAnArticleBesideItsRowSharesNoID(t *testing.T) {
 		}
 		seen[m[1]] = true
 	}
-	if !seen["actions-"+idString(tr.aliceOnly)] || !seen["reader-actions-"+idString(tr.aliceOnly)] {
-		t.Errorf("the row and the article do not both have controls: %v", seen)
+	for _, place := range []string{"", "reader-", "bar-"} {
+		if !seen[place+"actions-"+idString(tr.aliceOnly)] {
+			t.Errorf("no %sactions among %v", place, seen)
+		}
 	}
 }

@@ -164,6 +164,9 @@ class Node {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(fn);
   }
+  removeEventListener(type, fn) {
+    this.listeners.set(type, (this.listeners.get(type) || []).filter((other) => other !== fn));
+  }
   hear(type, event) { (this.listeners.get(type) || []).forEach((fn) => fn(event)); }
 }
 
@@ -197,11 +200,20 @@ function parse(html) {
 // What the templates draw, with nothing in it that tome.js does not look at. That the
 // templates draw these is split_integration_test.go's to say.
 
-export function controls(id, { reader = false, oob = false, read = false } = {}) {
-  const own = (reader ? "reader-" : "") + "actions-" + id;
-  const form = (what) => `<form action="/articles/${id}/${what}"><button>${what}</button></form>`;
+// place is where a set of controls is: "" for the row, "reader-" or "bar-".
+export function controls(id, { place = "", oob = false, read = false, starred = false } = {}) {
+  const own = place + "actions-" + id;
+  const form = (what, on = false) => `<form action="/articles/${id}/${what}">` +
+    `<input type="hidden" name="on" value="${!on}"><button aria-pressed="${on}">${what}</button></form>`;
   return `<span class="actions" id="${own}" data-article="${id}" data-read="${read}"` +
-    `${oob ? ' hx-swap-oob="true"' : ""}>${form("star")}${form("keep")}${form("read")}</span>`;
+    `${oob ? ' hx-swap-oob="true"' : ""}>${form("star", starred)}${form("keep")}${form("read", read)}</span>`;
+}
+
+// response is what the server answers a press with: the set that was pressed, and then
+// the others.
+export function response(id, place, state) {
+  return controls(id, { place, ...state }) + ["", "reader-", "bar-"].filter((other) => other !== place)
+    .map((other) => controls(id, { place: other, oob: true, ...state })).join("");
 }
 
 function row(id, from, read) {
@@ -224,8 +236,10 @@ export function articleMarkup(id, { from = "unread", up = "/", ids = [] } = {}) 
     `<nav class="reader-nav"><a class="back" rel="up" href="${up}">Unread</a>` +
     link("prev", i > 0 ? ids[i - 1] : undefined) +
     link("next", i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined) +
-    `</nav><h1>Article ${id}</h1>${controls(id, { reader: true, read: true })}` +
-    `<div class="body"><p>Prose <a href="https://example.com/">away</a></p></div></article>`;
+    `</nav><h1>Article ${id}</h1>${controls(id, { place: "reader-", read: true })}` +
+    `<div class="body"><p>Prose <a href="https://example.com/">away</a></p></div></article>` +
+    `<section class="reader-bar"><a rel="up" href="${up}">Back</a>${controls(id, { place: "bar-", read: true })}` +
+    `${link("next", i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined)}</section>`;
 }
 
 const head = (open) =>
@@ -279,6 +293,8 @@ export function open({
     return el;
   };
   document.activeElement = body;
+  // As tall as its rows, by the definition below.
+  document.documentElement = { get scrollHeight() { return document.scrollHeight; } };
 
   const state = { width, height, clock: 1000 };
   const split = () => scripting && state.width >= 1056;
@@ -286,7 +302,7 @@ export function open({
   const articles = () => document.querySelector(".article-pane");
 
   // display answers what the stylesheet would. The two halves are the only elements
-  // it hides; anything inside them goes with them.
+  // it hides, and the bar under an article; anything inside them goes with them.
   function displayed(el) {
     if (!document.contains(el)) return false;
     for (let at = el; at; at = at.parentElement) {
@@ -294,6 +310,8 @@ export function open({
         if (split() ? body.hasAttribute("data-list-hidden") : at.hidden) return false;
       } else if (at === articles()) {
         if (!split() && at.hidden) return false;
+      } else if (at.classList.contains("reader-bar")) {
+        if (state.width >= 1056) return false;
       } else if (at !== document && at.hidden) {
         return false;
       }
@@ -514,16 +532,21 @@ export function open({
       const plain = !(e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || link.target);
       left.push(plain ? link.href : "elsewhere " + link.href);
     }
-    if (el.tagName === "BUTTON" && el.closest("form")) pressed.push(el.closest("form").getAttribute("action"));
+    const form = el.tagName === "BUTTON" && el.closest("form");
+    if (form) {
+      pressed.push(form.getAttribute("action"));
+      sent.push(`${form.getAttribute("action")} ${form.querySelector("input").getAttribute("value")}`);
+    }
     return e.defaultPrevented;
   }
-  const pressed = [];
+  const pressed = [];  // where each form went
+  const sent = [];     // and what it asked for
 
   // Long enough for anything that is going to happen without another answer or timer.
   async function settle() { for (let i = 0; i < 30; i++) await Promise.resolve(); }
 
   const w = {
-    document, window, body, storage, requests, server, left, pressed, focused, historyCalls, entries, asked,
+    document, window, body, storage, requests, server, left, pressed, sent, focused, historyCalls, entries, asked,
     settle, frame,
     $: (selector) => document.querySelector(selector),
     row: (n) => document.querySelector(`.entry[data-article='${n}']`),
@@ -571,9 +594,13 @@ export function open({
       hearWindow("popstate", { state: entries[at].state });
       await settle();
     },
-    touch(type, x, y, target) {
-      const point = { clientX: x, clientY: y };
-      bubble(type, event(target, { touches: [point], changedTouches: [point] }));
+    // touch reports whether the page kept the touch from the browser. more is any other
+    // fingers that are down.
+    touch(type, x, y, target, more = []) {
+      const points = [[x, y], ...more].map(([clientX, clientY]) => ({ clientX, clientY }));
+      const e = event(target, { cancelable: true, touches: points, changedTouches: points.slice(0, 1) });
+      bubble(type, e);
+      return e.defaultPrevented;
     },
     get panelOpen() { return state.panel === "open"; },
     setPanel,

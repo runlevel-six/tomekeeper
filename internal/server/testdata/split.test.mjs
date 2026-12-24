@@ -2,7 +2,7 @@
 //
 // Run by gestures.test.mjs, so that `task test:js` and CI are still one command. The
 // page they run in is page.mjs.
-import { open, controls, rowHeight } from "./page.mjs";
+import { open, response, rowHeight } from "./page.mjs";
 
 const wide = 1200;
 const narrow = 900;
@@ -10,6 +10,10 @@ const dwell = 1000; // longer than a row has to be looked at
 const quiet = 5000; // longer than any pause the script waits for
 
 const ids = (n) => Array.from({ length: n }, (_, i) => i + 1);
+
+// What each set of one article's controls says: the row's, the article's and the bar's.
+const states = (w, id) => ["", "reader-", "bar-"].map((place) =>
+  w.document.getElementById(`${place}actions-${id}`)?.getAttribute("data-read")).join(" ");
 
 export async function splitChecks(check) {
   // --- opening an article --------------------------------------------------
@@ -379,13 +383,21 @@ export async function splitChecks(check) {
   {
     const w = open();
     await w.click(w.link(3));
-    let missing = w.swap(controls(3, { reader: true, read: false }) + controls(3, { oob: true, read: false }), "reader-actions-3");
+    let missing = w.swap(response(3, "reader-", { read: false }), "reader-actions-3");
     check("marking unread from the article undims the row", w.row(3).classList.contains("is-read"), false);
-    check("both sets agree", w.document.getElementById("actions-3").getAttribute("data-read"), "false");
+    check("every set agrees", states(w, 3), "false false false");
     check("nothing was missing", missing.length, 0);
-    w.swap(controls(3, { read: true }) + controls(3, { reader: true, oob: true, read: true }), "actions-3");
+    w.swap(response(3, "", { read: true }), "actions-3");
     check("marking read from the row dims it", w.row(3).classList.contains("is-read"), true);
-    missing = w.swap(controls(4, { read: true }) + controls(4, { reader: true, oob: true, read: true }), "actions-4");
+    check("and every set agrees again", states(w, 3), "true true true");
+    w.swap(response(3, "bar-", { read: false, starred: true }), "bar-actions-3");
+    check("a press in the bar reaches the others", states(w, 3), "false false false");
+    check("whatever it changed", ["", "reader-", "bar-"].map((place) =>
+      w.$(`#${place}actions-3 button`).getAttribute("aria-pressed")).join(" "), "true true true");
+    // A scrolled batch, where nothing was pressed and every set is out of band.
+    w.swap(response(3, "none", { read: true }).replace(/^.*?<\/span>/, ""));
+    check("a scrolled batch reaches all of them", states(w, 3), "true true true");
+    missing = w.swap(response(4, "", { read: true }), "actions-4");
     check("a set with no place on the page is dropped before htmx sees it", missing.length, 0);
     check("and the row is dimmed", w.row(4).classList.contains("is-read"), true);
   }
@@ -472,7 +484,7 @@ export async function splitChecks(check) {
     const w = open({ ids: ids(30) });
     w.frame();
     await w.advance(dwell);
-    w.swap(controls(1, { read: false }) + controls(1, { reader: true, oob: true, read: false }), "actions-1");
+    w.swap(response(1, "", { read: false }), "actions-1");
     w.scrollList(150);
     await w.advance(quiet);
     check("a row just marked unread is not marked by scrolling", w.marked, "");
@@ -504,6 +516,42 @@ export async function splitChecks(check) {
     await w.advance(200);
     await w.resize(wide);
     check("and the other way", w.list.scrollTop, 410);
+  }
+
+  // --- the bar under an article ----------------------------------------------
+
+  {
+    const w = open();
+    const bars = () => w.document.querySelectorAll(".reader-bar");
+    const whose = () => bars().map((bar) => bar.querySelector(".actions").getAttribute("data-article")).join();
+    check("a list has no bar", bars().length, 0);
+    await w.click(w.link(3));
+    check("an article beside its list brings one", whose(), "3");
+    check("which is not in the article", w.$(".reader .reader-bar"), null);
+    check("and is not shown there", w.displayed(bars()[0]), false);
+    await w.resize(narrow);
+    check("narrowed, it is", w.displayed(bars()[0]), true);
+    const all = w.document.descendants().map((el) => el.id).filter(Boolean);
+    check("no two elements share an id", all.length, new Set(all).size);
+    await w.resize(wide);
+    await w.click(w.link(5));
+    check("another article replaces it", whose(), "5");
+    await w.key("u");
+    check("closing the article removes it", bars().length, 0);
+
+    await w.travel(-1);
+    check("coming back to an article brings it back", whose(), "5");
+    await w.resize(narrow);
+    await w.travel(-2);
+    check("and going back to the list on a narrow window removes it", bars().length, 0);
+  }
+
+  {
+    const w = open({ page: "article", width: narrow });
+    check("an article's own page has one", w.displayed(w.$(".reader-bar")), true);
+    await w.click(w.$(".reader-bar a[rel='next']"));
+    await w.click(w.$(".reader-bar a[rel='up']"));
+    check("its links are followed by the browser", w.left.join(), "/articles/2?from=unread,/");
   }
 
   // --- gestures ------------------------------------------------------------

@@ -15,10 +15,10 @@
   same template either way, so the controls after an automatic mark are the controls
   the row would have rendered had the page been reloaded.
 
-  An article can be open beside its own row, so there are two of these for one
-  article, with an id each. A response carries both, and the script drops the one
-  whose place is not on the page. data-article and data-read are how it keeps the
-  row dimmed or not to match.
+  There can be three of these for one article, with an id each: in its row, above its
+  headline, and in the bar at the foot of a narrower window. A response carries all of
+  them, and the script drops any whose place is not on the page. data-article and
+  data-read are how it keeps the row dimmed or not to match.
 */}}
 {{define "actions"}}
 <span class="actions" id="{{.ElementID}}" data-article="{{.ArticleID}}" data-read="{{.Read}}"{{if .OOB}} hx-swap-oob="true"{{end}}>
@@ -88,6 +88,38 @@
     {{end}}
   </span>
 </nav>
+{{end}}
+
+{{/*
+  The same moves and the same three controls, at the foot of the window while reading.
+  Drawn on every article page and shown by the stylesheet only where the window is too
+  narrow for the list beside the article, which is where a thumb is what presses things
+  and the set above the headline is the one that is hidden. Previous is in reader-nav
+  alone: this is for what is wanted in the middle of an article.
+
+  It must stay outside article.reader. Swiping back sets a transform on the article,
+  and a transformed element is what its fixed descendants are placed against, so from
+  in there this would leave the foot of the window and move with the page.
+
+  Next is inert text at the end of a list, for the reason above.
+*/}}
+{{define "reader-bar"}}
+<section class="reader-bar" aria-label="Article controls">
+  <a href="{{.BackTo}}" rel="up" title="Back to {{.BackLabel}} (u)">
+    <span class="glyph" aria-hidden="true">←</span><span class="label">Back</span>
+  </a>
+  {{template "actions" (barActions .)}}
+  {{if .Older}}
+    <a href="/articles/{{.Older}}{{if .From}}?from={{.From}}{{end}}" rel="next"
+       title="The next article in {{.BackLabel}} (n)">
+      <span class="glyph" aria-hidden="true">→</span><span class="label">Next</span>
+    </a>
+  {{else}}
+    <span class="spent" aria-disabled="true">
+      <span class="glyph" aria-hidden="true">→</span><span class="label">Next</span>
+    </span>
+  {{end}}
+</section>
 {{end}}
 
 {{/*

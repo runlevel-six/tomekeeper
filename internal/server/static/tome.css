@@ -602,6 +602,79 @@ h2 { font-size: 1.15rem; margin: 0 0 0.35rem; line-height: 1.35; }
 .entry h2 a { color: var(--ink); text-decoration: none; }
 .entry h2 a:hover { color: var(--accent); text-decoration: underline; }
 
+/* Swiping a row to star it, or to mark it read.
+
+   What is in the row follows the finger, and the row itself stays where it is. So its
+   edges can hide what goes past them, without which the page would grow sideways, and
+   marking on scroll sees a row that has not moved.
+
+   Up, down and pinching are the browser's, and sideways is the script's. That is said
+   here rather than by a listener that stops the scrolling, because the browser would
+   have to wait for such a listener before every scroll of the list. */
+.entry {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+}
+
+/* Only the return is animated, as for the article. --row-swipe is how far the row has
+   been moved, and is there only while a finger is moving it. */
+.entry > .thumb,
+.entry > .entry-text { transition: transform 160ms ease-out; }
+.entry[data-row-swipe] > .thumb,
+.entry[data-row-swipe] > .entry-text {
+  transition: none;
+  transform: translateX(var(--row-swipe, 0px));
+}
+.entry[data-row-swipe="read"] > .thumb,
+.entry[data-row-swipe="read"] > .entry-text { transform: translateX(calc(-1 * var(--row-swipe, 0px))); }
+
+@media (prefers-reduced-motion: reduce) {
+  .entry > .thumb,
+  .entry > .entry-text { transition: none; }
+}
+
+/* What letting go would do, in the gap the row leaves. Only as wide as the gap, since
+   a row has no background to cover it with. */
+.row-swipe {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--row-swipe, 0px) + 0.25rem);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  font-family: var(--font-ui);
+  color: var(--ink-soft);
+}
+.entry[data-row-swipe="read"] > .row-swipe { left: auto; right: 0; justify-content: flex-end; }
+
+/* As wide as the gap is when the swipe is far enough, whatever it is now, so that the
+   words do not rearrange themselves on the way. */
+.row-swipe-says {
+  flex: none;
+  width: calc(90px + 0.25rem);
+  padding: 0 0.35rem;
+  text-align: center;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.row-swipe .glyph { display: block; margin-bottom: 0.2rem; font-size: 1.25rem; line-height: 1; }
+
+/* Far enough to act. Filled, heavier and larger, and not only another color; the ring
+   is what is left of it where the browser does not draw backgrounds. */
+.entry[data-row-armed] > .row-swipe {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 700;
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.entry[data-row-armed] > .row-swipe .glyph { font-size: 1.75rem; }
+
 .meta {
   display: flex;
   flex-wrap: wrap;
@@ -1557,6 +1630,89 @@ kbd {
      scanning. Still comfortably above the 44px a thumb needs to hit it. */
   .thumb img { width: 4rem; height: 4rem; }
   .entry, .result { gap: 0.7rem; }
+}
+
+/* ---------------------------------------------------------------------------
+ * The bar at the foot of an article
+ *
+ * Back, the star, keep and read controls, and Next, against the bottom of the window
+ * for as long as an article is open. Wherever there is no room for the list beside the
+ * article, which is every width under 66em, whether or not there is a script to put it
+ * there. The query is the exact opposite of that one, so that no width has both or
+ * neither.
+ *
+ * It is drawn with the article and goes when the article does, so its presence is what
+ * the rules here ask about. Nothing has to be told which kind of page this is.
+ * ------------------------------------------------------------------------- */
+.reader-bar { display: none; }
+
+@media not all and (min-width: 66em) {
+  :root {
+    /* 3.25rem clears the 44px minimum for a touch target at every text size; the
+       pixels are for a browser whose own font size is set very small. The last pixel
+       is the rule along the top. */
+    --reader-bar-target: max(3.25rem, 44px);
+    --reader-bar-height: calc(var(--reader-bar-target) + 1px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .reader-bar {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    /* Over the tab bar, which a browser that cannot answer :has() goes on drawing. */
+    z-index: 11;
+    background: var(--surface);
+    border-top: 1px solid var(--rule);
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    font-family: var(--font-ui);
+  }
+
+  /* Five equal places, three of them within the shared controls. min-width: 0 so that
+     a long word cannot take room from its neighbors. */
+  .reader-bar > a,
+  .reader-bar > .spent { flex: 1 1 0; min-width: 0; }
+  .reader-bar .actions { display: flex; flex: 3 1 0; min-width: 0; gap: 0; }
+  .reader-bar .actions form { display: flex; flex: 1 1 0; min-width: 0; }
+  .reader-bar .toggle { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; background: none; }
+
+  .reader-bar > a,
+  .reader-bar > .spent,
+  .reader-bar .toggle {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-height: var(--reader-bar-target);
+    padding: 0.3rem 0.1rem;
+    /* Follows the reader's text size until five words across would no longer fit. */
+    font-size: min(0.72rem, 4vw);
+    line-height: 1.2;
+    text-decoration: none;
+    color: var(--ink-soft);
+  }
+  .reader-bar .toggle.on { color: var(--accent); }
+  .reader-bar .spent { opacity: 0.55; }
+  .reader-bar .glyph { font-size: 1.15rem; line-height: 1; }
+  /* Inside the edge, or the window would cut the ring off. */
+  .reader-bar a:focus-visible,
+  .reader-bar .toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+
+  /* One set of controls, and the bar has them. */
+  .reader header .actions { display: none; }
+
+  /* Room for the bar after the last line of the page, and the same strip kept clear
+     whenever the browser scrolls to something: a link within the article, or whatever
+     Tab has just reached. */
+  main:has(.reader-bar) { padding-bottom: calc(var(--reader-bar-height) + 1.5rem); }
+  :root:has(.reader-bar) { scroll-padding-bottom: calc(var(--reader-bar-height) + 0.5rem); }
+}
+
+/* In the tab bar's place on a phone, and only while there is an article. */
+@media (max-width: 34rem) {
+  body:has(.reader-bar) .tabbar { display: none; }
 }
 
 /* ---------------------------------------------------------------------------

@@ -1235,30 +1235,54 @@ type actions struct {
 	Starred   bool
 	Kept      bool
 
-	// InReader says these are the open article's controls and not its row's. The two
-	// can be on screen together, so each has an element id of its own.
-	InReader bool
+	// Place says which of the sets for one article this is. Several can be on the page
+	// together, so each has an element id of its own.
+	Place actionsPlace
 
 	// OOB asks for an out-of-band swap, for a response that carries controls it was
 	// not aimed at. See the comment on the partial.
 	OOB bool
 }
 
+// actionsPlace is somewhere an article's controls are drawn. The value is what the
+// element id there begins with.
+type actionsPlace string
+
+const (
+	inRow    actionsPlace = ""        // its row in a list
+	inReader actionsPlace = "reader-" // above the open article's headline
+	inBar    actionsPlace = "bar-"    // the bar at the foot of a narrower window
+)
+
+// actionsPlaces is every one of them, and the only list there is: a set missing here is
+// a set that a change made somewhere else leaves showing the old state.
+var actionsPlaces = []actionsPlace{inRow, inReader, inBar}
+
 // ElementID is the id htmx finds these controls by.
 func (a actions) ElementID() string {
-	id := "actions-" + strconv.FormatInt(int64(a.ArticleID), 10)
-	if a.InReader {
-		return "reader-" + id
-	}
-	return id
+	return string(a.Place) + "actions-" + strconv.FormatInt(int64(a.ArticleID), 10)
 }
 
-// counterpart is the same state for the other place that shows it: the row for an
-// article's controls, and the article for a row's. Always out of band, because
-// nothing asked for it. The page's script drops it when that place is not on screen.
-func (a actions) counterpart() actions {
-	a.InReader, a.OOB = !a.InReader, true
+// at is the same state for one other place.
+func (a actions) at(place actionsPlace) actions {
+	a.Place = place
 	return a
+}
+
+// elsewhere is the same state for every other place that shows it. Always out of band,
+// because nothing asked for them. The page's script drops any whose place is not on the
+// page.
+func (a actions) elsewhere() []any {
+	others := make([]any, 0, len(actionsPlaces)-1)
+	for _, place := range actionsPlaces {
+		if place == a.Place {
+			continue
+		}
+		other := a.at(place)
+		other.OOB = true
+		others = append(others, other)
+	}
+	return others
 }
 
 func (s *Server) handleToggleRead(w http.ResponseWriter, r *http.Request) {
@@ -1331,8 +1355,8 @@ func (s *Server) toggle(w http.ResponseWriter, r *http.Request, set stateSetter,
 		Kept:      view.Kept,
 	}
 	if !isHTMX(r) {
-		// A form posted with no script. There is nothing to swap into, so a second
-		// copy would only be a second copy on a bare page.
+		// A form posted with no script. There is nothing to swap into, so any more
+		// copies would only be more copies on a bare page.
 		s.renderFragment(w, http.StatusOK, "actions", controls)
 		return
 	}
@@ -1341,15 +1365,16 @@ func (s *Server) toggle(w http.ResponseWriter, r *http.Request, set stateSetter,
 		after(w, r)
 	}
 
-	// Both sets, because the article can be open beside its own row. htmx names the
-	// element it is about to replace, which says which of the two was pressed; the
-	// other goes along out of band.
-	other := controls.counterpart()
-	if r.Header.Get("HX-Target") == other.ElementID() {
-		controls.InReader = true
-		other = controls.counterpart()
+	// Every set, because the article has two of its own and can be open beside its row.
+	// htmx names the element it is about to replace, which says which of them was
+	// pressed; the others go along out of band.
+	for _, place := range actionsPlaces {
+		if r.Header.Get("HX-Target") == controls.at(place).ElementID() {
+			controls = controls.at(place)
+			break
+		}
 	}
-	s.renderFragmentList(w, http.StatusOK, "actions", []any{controls, other})
+	s.renderFragmentList(w, http.StatusOK, "actions", append([]any{controls}, controls.elsewhere()...))
 }
 
 // handleAsset serves an archived image.
