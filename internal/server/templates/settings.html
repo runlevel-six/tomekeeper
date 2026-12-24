@@ -77,6 +77,47 @@
       {{end}}
     </fieldset>
 
+    {{/*
+      How articles are set, and nothing else is: lists, navigation and these labels
+      keep the type they have. The three are radios for the reason the size is.
+    */}}
+    {{range $choice := .ArticleChoices}}
+      <fieldset>
+        <legend>{{.Legend}}</legend>
+        {{range .Steps}}
+          <label class="radio">
+            <input type="radio" name="{{$choice.Field}}" value="{{.Value}}"
+                   {{if eq .Value $choice.Stored}}checked{{end}}>
+            {{.Name}}
+            <span class="swatch-blurb">{{.Blurb}}</span>
+          </label>
+        {{end}}
+      </fieldset>
+    {{end}}
+
+    {{/*
+      The sample carries an article's own classes, so it is set by the article's own
+      rules and cannot drift from what choosing a step actually does. It shows what is
+      saved, because that is what the document element carries.
+    */}}
+    <div class="article-sample">
+      <p class="note">
+        A sample article with your saved settings. Save to see a change here. On a wide
+        screen an article has more room than this page gives the sample.
+      </p>
+      <div class="reader">
+        <div class="body">
+          <p>
+            The lamp was still lit when she came back to the archive, and the
+            catalog lay open where she had left it. <em>Nothing is lost here</em>,
+            the old keeper used to say, <em>only waiting to be asked for.</em> She
+            turned the page, found the line she wanted, and read on until the
+            windows had gone from black to gray.
+          </p>
+        </div>
+      </div>
+    </div>
+
     <fieldset>
       <legend>Reading</legend>
       <label class="checkbox">
@@ -133,6 +174,21 @@
 
     <button type="submit">Save</button>
   </form>
+
+  {{/*
+    The same panel the sidebar opens. Here as well because a phone has no sidebar, and
+    a tablet with a keyboard can be as narrow as one.
+  */}}
+  <section class="keyboard">
+    <h2>Keyboard</h2>
+    <p class="note">
+      Lists and articles can be read without the mouse. <kbd>?</kbd> shows every key
+      from any page.
+    </p>
+    <p>
+      <button class="shortcuts-open" type="button" popovertarget="shortcuts">Keyboard shortcuts</button>
+    </p>
+  </section>
 
   {{/*
     Taking the archive away. A plain link rather than a form, because it is a

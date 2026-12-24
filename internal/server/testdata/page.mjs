@@ -264,7 +264,8 @@ export function open({
   document.append(parse(
     `<body data-unread="9"><header class="chrome"><span class="badge count">9</span>` +
     `<a class="tool reload" href="${start}">Reload</a></header>` +
-    `<nav class="sidebar"></nav><main>${main}</main></body>`));
+    `<nav class="sidebar"><button class="shortcuts-open">Keyboard shortcuts</button></nav><main>${main}</main>` +
+    `<div class="shortcuts" id="shortcuts"><h2>Keyboard shortcuts</h2><button>Close</button></div></body>`));
   const body = document.children[0];
   document.body = body;
   document.title = "(9) Page — Tomekeeper";
@@ -328,6 +329,23 @@ export function open({
   Node.prototype.blur = function () {
     if (document.activeElement === this) document.activeElement = body;
   };
+  // The shortcuts, as a browser opens and closes them: focus goes in, and comes back out
+  // unless the drawer is open underneath. The panel hears of it before and after.
+  const panel = document.querySelector(".shortcuts");
+  let drawerOpen = false;
+  let before = null;
+  function setPanel(newState) {
+    panel.hear("beforetoggle", { newState });
+    if (newState === "open") {
+      before = drawerOpen ? null : document.activeElement;
+      document.activeElement = panel;
+    } else if (panel.contains(document.activeElement)) {
+      document.activeElement = before || body;
+    }
+    panel.hear("toggle", { newState });
+    state.panel = newState;
+  }
+  panel.showPopover = () => setPanel("open");
   Node.prototype.click = function () { click(this); };
   Node.prototype.dispatchEvent = function (event) { this.hear(event.type, event); };
   Object.defineProperty(Node.prototype, "clientHeight", {
@@ -518,8 +536,8 @@ export function open({
     get marked() { return window.htmx.posted.join(","); },
     displayed,
     async click(el, extra) { const taken = click(el, extra); await settle(); return taken; },
-    async key(name, target = document.activeElement) {
-      const e = event(target, { key: name });
+    async key(name, target = document.activeElement, extra = {}) {
+      const e = event(target, { key: name, ...extra });
       bubble("keydown", e);
       await settle();
       return e.defaultPrevented;
@@ -555,7 +573,9 @@ export function open({
       const point = { clientX: x, clientY: y };
       bubble(type, event(target, { touches: [point], changedTouches: [point] }));
     },
-    drawer(newState) { document.querySelector(".sidebar").hear("toggle", { newState }); },
+    get panelOpen() { return state.panel === "open"; },
+    setPanel,
+    drawer(newState) { drawerOpen = newState === "open"; document.querySelector(".sidebar").hear("toggle", { newState }); },
     // swap does what htmx does with a response: asks beforeSwap, then puts it in.
     swap(html, target) {
       const detail = { shouldSwap: true, serverResponse: html };

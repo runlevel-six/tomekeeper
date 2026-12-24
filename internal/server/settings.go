@@ -21,6 +21,11 @@ type settingsPage struct {
 	TextSizes []struct{ Value, Name, Blurb string }
 	TextSize  string
 
+	// ArticleChoices are the article's typeface, column width and line spacing, each
+	// with the stored value marked. The sample beside them needs nothing from here: the
+	// attributes on the document element style it, as they do an article.
+	ArticleChoices []articleChoice
+
 	// MarkOnScroll is the stored preference, which is what the checkbox shows.
 	MarkOnScroll bool
 
@@ -57,6 +62,37 @@ type settingsPage struct {
 
 	// SSO is the single sign-on section, nil when it is not configured.
 	SSO *ssoStatus
+}
+
+// articleChoice is one of the three choices about how articles are set.
+type articleChoice struct {
+	// Field is what the form calls it, and Legend what the reader is shown.
+	Field, Legend string
+	Stored        string
+	Steps         []struct{ Value, Name, Blurb string }
+}
+
+// articleChoices describes the three as the settings page offers them, with a word
+// about each step for the reason the text sizes have one.
+func articleChoices(d pageData) []articleChoice {
+	type steps = []struct{ Value, Name, Blurb string }
+	return []articleChoice{
+		{"article_font", "Article font", d.ArticleFont, steps{
+			{store.ArticleFontLiterata, "Literata", "Made for reading on a screen, and what this has always used"},
+			{store.ArticleFontSerif, "Device serif", "The one your device already has"},
+			{store.ArticleFontSans, "Device sans", "The one your device already has"},
+		}},
+		{"line_width", "Line width", d.LineWidth, steps{
+			{store.LineWidthNarrower, "Narrower", "Fewer words to a line"},
+			{store.LineWidthNormal, "Normal", "What this has always been"},
+			{store.LineWidthWider, "Wider", "More words to a line, where the screen has room"},
+		}},
+		{"line_spacing", "Line spacing", d.LineSpacing, steps{
+			{store.LineSpacingTighter, "Tighter", "More lines on screen at once"},
+			{store.LineSpacingNormal, "Normal", "What this has always been"},
+			{store.LineSpacingLooser, "Looser", "Easier to find the next line"},
+		}},
+	}
 }
 
 // handleSaveRetention stores how long this reader keeps what they have read.
@@ -160,6 +196,17 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Missing or unknown values become the defaults, as the text size does.
+	if err := s.store.SetArticleStyle(r.Context(), userID, store.ArticleStyleValue(store.ArticleStyle{
+		Font:    r.PostFormValue("article_font"),
+		Width:   r.PostFormValue("line_width"),
+		Spacing: r.PostFormValue("line_spacing"),
+	})); err != nil {
+		s.log.Error("saving the article style failed", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+
 	// The count is logged rather than shown. "How often" is the question the reader
 	// asked; how many feeds that moved forward is the worker's business, and it is
 	// the number worth having when somebody asks why a poll happened when it did.
@@ -214,6 +261,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		{store.TextScaleLargest, "Largest", "Largest this goes"},
 	}
 	page.TextSize = page.TextScale
+	page.ArticleChoices = articleChoices(page.pageData)
 	// Read back from pageData rather than from the form that may have just set it, so
 	// the checkbox reports what is stored — a save that failed silently would
 	// otherwise show as a save that worked. The cadence picker is read back for the

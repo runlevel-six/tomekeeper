@@ -1,5 +1,5 @@
 {{define "base"}}<!DOCTYPE html>
-<html lang="en"{{if and .Theme (ne .Theme "auto")}} data-theme="{{.Theme}}"{{end}}{{if and .TextScale (ne .TextScale "normal")}} data-text="{{.TextScale}}"{{end}}>
+<html lang="en"{{if and .Theme (ne .Theme "auto")}} data-theme="{{.Theme}}"{{end}}{{if and .TextScale (ne .TextScale "normal")}} data-text="{{.TextScale}}"{{end}}{{if and .ArticleFont (ne .ArticleFont "literata")}} data-article-font="{{.ArticleFont}}"{{end}}{{if and .LineWidth (ne .LineWidth "normal")}} data-line-width="{{.LineWidth}}"{{end}}{{if and .LineSpacing (ne .LineSpacing "normal")}} data-line-spacing="{{.LineSpacing}}"{{end}}>
 <head>
   <meta charset="utf-8">
   {{/*
@@ -26,6 +26,9 @@
     Without this the first paint of an article is the fallback serif and the real
     one arrives a beat later, which is a visible reflow on exactly the page a
     reader is looking at hardest.
+
+    Literata whatever typeface the reader chose for articles: that choice is about
+    article text, and everything else on the page is still set in this.
 
     Only these two. Italic and the Latin-Extended pair are left to their
     unicode-range and to the moment something needs them, because preloading a
@@ -148,6 +151,7 @@
       <span class="glyph" aria-hidden="true">⬓</span><span>Saved</span>
     </a>
   </nav>
+  {{template "shortcuts"}}
 {{end}}
 </body>
 </html>{{end}}
@@ -190,6 +194,7 @@
 {{define "sidebar"}}
 <nav class="sidebar" id="sidebar" popover aria-label="Sections and feeds">
   {{template "section-links" .}}
+  <button class="shortcuts-open" type="button" popovertarget="shortcuts">Keyboard shortcuts</button>
   {{with .Sidebar}}
     <ul class="sidebar-categories">
       {{range .}}
@@ -214,4 +219,59 @@
     </ul>
   {{end}}
 </nav>
+{{end}}
+
+{{/*
+  Every key tome.js handles, for whoever is looking for one. Its button opens it with
+  no script, as the sidebar's does, and Escape or a press outside closes it.
+
+  Written from the keydown handler, and TestThePanelListsTheKeysTheScriptHandles holds
+  the two together: a key added there has to be added here.
+
+  autofocus is on the panel itself, so that opening it puts the reader inside it: the
+  arrows and Page Down scroll it, and the next Tab is its Close button. It does nothing
+  when the page loads, because the panel is not on show then.
+*/}}
+{{define "shortcuts"}}
+<div class="shortcuts" id="shortcuts" popover role="dialog" aria-labelledby="shortcuts-title" tabindex="-1" autofocus>
+  <div class="shortcuts-head">
+    <h2 id="shortcuts-title">Keyboard shortcuts</h2>
+    <button type="button" popovertarget="shortcuts" popovertargetaction="hide">Close</button>
+  </div>
+  <section>
+    <h3>Lists</h3>
+    <dl>
+      <div><dt><kbd>j</kbd> or <kbd>↓</kbd></dt><dd>Next entry. Marks the one you leave as read, if you mark on scroll</dd></div>
+      <div><dt><kbd>k</kbd> or <kbd>↑</kbd></dt><dd>Previous entry</dd></div>
+      <div><dt><kbd>o</kbd> or <kbd>Enter</kbd></dt><dd>Open the selected entry</dd></div>
+      <div><dt><kbd>s</kbd></dt><dd>Star or unstar the selected entry</dd></div>
+      <div><dt><kbd>m</kbd></dt><dd>Mark the selected entry read or unread</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h3>Articles</h3>
+    <dl>
+      <div><dt><kbd>n</kbd></dt><dd>Next article</dd></div>
+      <div><dt><kbd>p</kbd></dt><dd>Previous article</dd></div>
+      <div><dt><kbd>u</kbd> or <kbd>Esc</kbd></dt><dd>Back to the list. Beside the list, show it if it is hidden, then close the article</dd></div>
+      <div><dt><kbd>l</kbd></dt><dd>Hide or show the list beside the article</dd></div>
+      <div><dt><kbd>s</kbd></dt><dd>Star or unstar, when no entry is selected</dd></div>
+      <div><dt><kbd>m</kbd></dt><dd>Mark read or unread, when no entry is selected</dd></div>
+      <div><dt><kbd>↓</kbd> or <kbd>↑</kbd></dt><dd>Scroll, unless you are in the list beside the article</dd></div>
+    </dl>
+  </section>
+  <section>
+    <h3>Going places</h3>
+    <dl>
+      <div><dt><kbd>g</kbd> then <kbd>u</kbd></dt><dd>Unread</dd></div>
+      <div><dt><kbd>g</kbd> then <kbd>a</kbd></dt><dd>Everything</dd></div>
+      <div><dt><kbd>g</kbd> then <kbd>s</kbd></dt><dd>Starred</dd></div>
+      <div><dt><kbd>g</kbd> then <kbd>f</kbd></dt><dd>Feeds</dd></div>
+      <div><dt><kbd>g</kbd> then <kbd>c</kbd></dt><dd>Categories</dd></div>
+      <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
+      <div><dt><kbd>r</kbd></dt><dd>Reload this page</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Show this panel. <kbd>Esc</kbd> closes it</dd></div>
+    </dl>
+  </section>
+</div>
 {{end}}
