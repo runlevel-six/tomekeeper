@@ -270,7 +270,14 @@ func (s *Server) handleTagStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.serveStream(w, r, s.tagSpec(store.TagID(id)))
+	tag, err := s.store.GetTag(r.Context(), signedInUser(r), store.TagID(id))
+	if err != nil {
+		// The heading names it, so this has to know whose it is before drawing anything.
+		s.notFoundOrError(w, r, err, "reading a tag")
+		return
+	}
+
+	s.serveStream(w, r, s.tagSpec(tag))
 }
 
 func (s *Server) serveStream(w http.ResponseWriter, r *http.Request, spec streamSpec) {
@@ -430,7 +437,7 @@ func (s *Server) handleMarkReadConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A list that is named but unmarkable — an invented feed id, somebody else's
-	// feed, `from=search:x` typed by hand — stays a 404. That is a request for
+	// feed or tag, `from=search:x` typed by hand — stays a 404. That is a request for
 	// something that is not there, which is a different thing from a request for
 	// nothing at all.
 	spec, ok := s.markableSpec(w, r, from)
@@ -503,7 +510,7 @@ type articlePage struct {
 	Read    bool
 	Starred bool
 	Kept    bool
-	Tags    []store.Tag
+	Tags    tagControl
 	Words   int
 
 	// Notice explains why there is no body, when there is not one.
@@ -595,14 +602,24 @@ func (s *Server) handleArticle(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.serveArticle(w, r, store.ArticleID(id), "")
+	s.serveArticle(w, r, store.ArticleID(id), articleOutcome{})
 }
 
-// serveArticle renders the reader, optionally saying which body it now shows.
+// articleOutcome is what a reader has just done to the article they are being shown, if
+// anything.
+type articleOutcome struct {
+	// Promoted says which stored body the page now shows.
+	Promoted string
+
+	// Tagging is a tag that was refused: what was typed, and why.
+	Tagging tagRefusal
+}
+
+// serveArticle renders the reader, optionally reporting on what was just done there.
 //
 // As a page, or as the article alone when the script asks for one to put beside its
 // list. One function for both, so that the two cannot come to differ.
-func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.ArticleID, promoted string) {
+func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.ArticleID, done articleOutcome) {
 	userID := signedInUser(r)
 
 	pane := wantsPane(r)
@@ -636,16 +653,25 @@ func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.A
 		Read:      view.Read,
 		Starred:   view.Starred,
 		Kept:      view.Kept,
-		Tags:      view.Tags,
 		Words:     view.Content.WordCount,
 		BackTo:    "/",
 		BackLabel: "Unread",
-		Promoted:  promoted,
+		Promoted:  done.Promoted,
 	}
 	if haveList {
 		page.From = spec.Token
 		page.BackTo = spec.Path
 		page.BackLabel = spec.Heading
+	}
+	page.Tags = s.tagControlFor(r.Context(), userID, view.Article.ID, page.From, view.Tags)
+
+	status := http.StatusOK
+	if done.Tagging.Problem != "" {
+		status = http.StatusBadRequest
+		page.Tags.Open, page.Tags.Refused = true, done.Tagging
+		// The address of this response is where the tag was sent, and there is nothing
+		// there to reload.
+		page.Path = page.Tags.articlePath()
 	}
 
 	if haveList && spec.Ordered {
@@ -726,7 +752,7 @@ func (s *Server) serveArticle(w http.ResponseWriter, r *http.Request, id store.A
 		s.renderPane(w, "article", "article", "article-pane", page)
 		return
 	}
-	s.render(w, http.StatusOK, "article", page)
+	s.render(w, status, "article", page)
 }
 
 // imageNoticeFor explains images that are not going to appear.
@@ -774,42 +800,6 @@ func noticeFor(v store.ArticleView) string {
 	default:
 		return "There is no stored body for this article."
 	}
-}
-
-// searchPage is the results list.
-type searchPage struct {
-	pageData
-
-	Query   string
-	Results []store.SearchResult
-	Ran     bool
-
-	// From is the token result links carry, so that "back" from an article returns
-	// to these results rather than to the empty search form. Results are ranked
-	// rather than ordered, so it grants no previous/next — see streamSpec.Ordered.
-	From string
-}
-
-func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
-	text := strings.TrimSpace(r.URL.Query().Get("q"))
-
-	page := searchPage{
-		pageData: s.pageData(r, "search"),
-		Query:    text, Ran: text != "",
-		From: searchStream(text),
-	}
-
-	if page.Ran {
-		results, err := s.search.Query(r.Context(), signedInUser(r), store.SearchQuery{Text: text})
-		if err != nil {
-			s.log.Error("search failed", "error", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
-			return
-		}
-		page.Results = results
-	}
-
-	s.render(w, http.StatusOK, "search", page)
 }
 
 // feedsPage is the feed list and its health.

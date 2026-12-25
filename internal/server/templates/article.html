@@ -54,12 +54,9 @@
         archive should not tell the destination which page it came from.
       */}}
       <a href="{{.Article.URLCanonical}}" rel="noopener noreferrer">Original</a>
-      {{if .Tags}}
-        <span class="tags">
-          {{range .Tags}}<a class="tag" href="/tags/{{.ID}}">{{.Name}}</a>{{end}}
-        </span>
-      {{end}}
     </p>
+
+    {{template "article-tags" .Tags}}
 
     {{template "actions" (articleActions .)}}
   </header>

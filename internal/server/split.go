@@ -25,13 +25,10 @@ type splitList struct {
 }
 
 // splitFor is that list for one spec, or nil when the list is not one to read down
-// the side of an article.
-//
-// Ordered is the test because it asks the same thing: whether going from one article
-// to the next means anything here. It is false for search and the attention queue,
-// and for the empty spec of an article opened from a bare link.
+// the side of an article. See streamSpec.Beside, which is false for the empty spec of an
+// article opened from a bare link.
 func splitFor(spec streamSpec) *splitList {
-	if !spec.Ordered {
+	if !spec.Beside {
 		return nil
 	}
 	return &splitList{From: spec.Token, Path: spec.Path}
@@ -42,6 +39,8 @@ func splitFor(spec streamSpec) *splitList {
 // Opening the article marked it read, so an unread list drawn strictly would be
 // missing the one row the reader is looking at. The window is the one its previous and
 // next were found with, so the list and those two links agree.
+//
+// A search is not a StreamQuery and does the same for itself; see drawSearch.
 func besideArticle(q store.StreamQuery) store.StreamQuery {
 	if q.UnreadOnly {
 		q.ReadWithin = neighborReadWindow
@@ -73,14 +72,20 @@ func neverStored(w http.ResponseWriter) {
 
 // handleListPane renders the list a token names, without the page around it.
 //
-// Not found for a token that means nothing, for somebody else's feed, and for a list
-// with no reading order. All the same nothing, for the reason markableSpec gives.
+// Not found for a token that means nothing, for somebody else's feed or tag, and for a
+// list that is not shown beside an article: the attention queue, and a search that has
+// nothing to show. All the same nothing, for the reason markableSpec gives.
 func (s *Server) handleListPane(w http.ResponseWriter, r *http.Request) {
 	neverStored(w)
 
 	spec, ok := s.streamSpecFor(r.Context(), signedInUser(r), r.URL.Query().Get("from"))
-	if !ok || !spec.Ordered {
+	if !ok || !spec.Beside {
 		http.NotFound(w, r)
+		return
+	}
+
+	if spec.Search != nil {
+		s.drawSearch(w, r, spec, true)
 		return
 	}
 

@@ -58,6 +58,49 @@
 {{end}}
 
 {{/*
+  An article's tags, and changing them. Drawn in the article's header, and returned alone
+  to take its own place after a change made with a script.
+
+  Every tag is a link to its list, and its remove button is a form beside the link: one
+  inside the other would be two controls in one place. Adding is behind a details
+  element, because most articles are read and never tagged. The suggestions are the
+  browser's own, from a datalist, and any other name may be typed.
+
+  The limit on a name is not on the field as well. Browsers do not count characters the
+  way the reader and the server do, and would cut a long name short without a word.
+*/}}
+{{define "article-tags"}}
+<div class="article-tags" id="{{.ElementID}}" role="group" aria-label="Tags">
+  <span class="tags-label">Tags</span>
+  {{range .Tags}}
+    <span class="tag-item">
+      <a class="tag" href="/tags/{{.ID}}">{{.Name}}</a>
+      <form method="post" action="{{$.RemovePath .ID}}"
+            hx-post="{{$.RemovePath .ID}}"
+            hx-target="#{{$.ElementID}}" hx-swap="outerHTML">
+        <button type="submit" class="tag-remove" aria-label="Remove tag {{.Name}}" title="Remove this tag"><span aria-hidden="true">×</span></button>
+      </form>
+    </span>
+  {{end}}
+  <details class="tag-add"{{if .Open}} open{{end}}>
+    <summary id="{{.ElementID}}-add"{{if .Removed}} autofocus{{end}}>Add tag</summary>
+    <form method="post" action="{{.AddPath}}"
+          hx-post="{{.AddPath}}"
+          hx-target="#{{.ElementID}}" hx-swap="outerHTML">
+      <label for="{{.ElementID}}-name">Tag name</label>
+      <input type="text" name="name" id="{{.ElementID}}-name" value="{{.Refused.Name}}" list="{{.ElementID}}-known"
+             required autocomplete="off"{{if .Refused.Problem}} aria-invalid="true" aria-describedby="{{.ElementID}}-problem"{{end}}>
+      <datalist id="{{.ElementID}}-known">
+        {{range .Suggestions}}<option value="{{.}}"></option>{{end}}
+      </datalist>
+      <button type="submit" id="{{.ElementID}}-save">Add</button>
+    </form>
+    {{with .Refused.Problem}}<p class="tag-problem" id="{{$.ElementID}}-problem" role="alert">{{.}}</p>{{end}}
+  </details>
+</div>
+{{end}}
+
+{{/*
   Getting out of an article, and moving along the list without going back to it.
 
   Rendered twice on the article page — above the headline and again after the last

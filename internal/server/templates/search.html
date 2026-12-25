@@ -1,15 +1,101 @@
 {{define "title"}}Search — Tomekeeper{{end}}
 
 {{define "content"}}
-<div class="search">
+{{/*
+  Once there are results they are a list like the others, and an article opened from them
+  goes beside them on a screen with room for both. See stream.html. A form with nothing
+  found yet is a page of its own.
+*/}}
+{{with .Split}}
+<div class="list-pane" id="list-pane" data-from="{{.From}}" data-path="{{.Path}}">
+{{end}}
+{{template "list" .}}
+{{if .Split}}
+</div>
+<div class="article-pane" id="article-pane" hidden>
+  {{template "article-pane-head" false}}
+  <div class="article-slot"></div>
+</div>
+{{end}}
+{{end}}
+
+{{/*
+  The form and the results by themselves, which is also what goes beside an article opened
+  on its own.
+
+  The words have focus until there are results. From then on the keys that move through a
+  list are for the results, and typed into the form they would only be letters.
+*/}}
+{{define "list"}}
+<div class="search" data-title="{{template "title" .}}">
   <h1>Search</h1>
 
-  <form method="get" action="/search" role="search">
-    <input type="search" name="q" value="{{.Query}}" autofocus
-           placeholder="words, &quot;a phrase&quot;, OR, -excluded"
-           aria-label="Search the archive">
-    <button type="submit">Search</button>
+  <form class="search-form" method="get" action="/search" role="search">
+    <div class="search-words">
+      <input type="search" name="q" value="{{.Filters.Text}}"{{if not .Results}} autofocus{{end}}
+             placeholder="words, &quot;a phrase&quot;, OR, -excluded"
+             aria-label="Search the archive">
+      <button type="submit">Search</button>
+    </div>
+
+    {{/*
+      The filters are fields of the same form, so they are in its address with the words.
+      Folded away because most searches use none. What is set is listed underneath, where
+      it can be seen with this closed.
+    */}}
+    <details class="search-filters"{{if .Problems}} open{{end}}>
+      <summary>Filters</summary>
+      <div class="search-fields">
+        <label>Feed
+          <select name="feed">
+            <option value="">Any feed</option>
+            {{range .Feeds}}
+              <optgroup label="{{.Label}}">
+                {{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+              </optgroup>
+            {{end}}
+          </select>
+        </label>
+        <label>Category
+          <select name="category">
+            <option value="">Any category</option>
+            {{range .Categories}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </label>
+        <label>Tag
+          <select name="tag">
+            <option value="">Any tag</option>
+            {{range .Tags}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+        </label>
+        <label>From
+          <input type="date" name="since" value="{{.Filters.Since}}">
+        </label>
+        <label>Until
+          <input type="date" name="until" value="{{.Filters.Until}}">
+        </label>
+        <label class="checkbox"><input type="checkbox" name="unread" value="1"{{if .Filters.Unread}} checked{{end}}> Only unread</label>
+        <label class="checkbox"><input type="checkbox" name="starred" value="1"{{if .Filters.Starred}} checked{{end}}> Only starred</label>
+        <p class="hint">Dates are whole days in UTC, and both are included.</p>
+        <button type="submit">Search with these</button>
+      </div>
+    </details>
+
+    {{if .Filters.Narrowed}}
+      <p class="active-filters">
+        <span class="active-filters-label">Filters on:</span>
+        {{range .Active}}<span class="active-filter">{{.}}</span>{{end}}
+        <a href="{{.Clear}}">Clear filters</a>
+      </p>
+    {{end}}
   </form>
+
+  {{range .Problems}}<p class="notice" role="alert">{{.}}</p>{{end}}
+  {{if .Problems}}
+    <p class="placeholder">Nothing was searched. Change the filter or clear it, and search again.</p>
+  {{else if and .Filters.Narrowed (not .Ran)}}
+    <p class="notice" role="alert">Type some words to search for. Filters narrow a search, and cannot make one by themselves.</p>
+  {{end}}
 
   <p class="hint">
     Bare words must all appear. Quote a phrase to match it exactly, use
@@ -18,11 +104,11 @@
 
   {{if .Ran}}
     {{if .Results}}
-      <p class="count">{{plural (len .Results) "result"}} for <strong>{{.Query}}</strong></p>
+      <p class="count">{{plural (len .Results) "result"}} for <strong>{{.Filters.Text}}</strong></p>
 
       <ol class="results">
         {{range .Results}}
-        <li class="result{{if .Read}} is-read{{end}}">
+        <li class="result{{if .Read}} is-read{{end}}" data-article="{{.ArticleID}}">
           {{/*
             The same thumbnail the reading lists show, chosen by the same rule and
             served from the same archive — see the stream row for why it is a second
@@ -58,7 +144,7 @@
         {{end}}
       </ol>
     {{else}}
-      <p class="placeholder">Nothing matched <strong>{{.Query}}</strong>.</p>
+      <p class="placeholder">Nothing matched <strong>{{.Filters.Text}}</strong>{{if .Active}} with the filters above. Clearing them searches everything{{end}}.</p>
     {{end}}
   {{end}}
 </div>

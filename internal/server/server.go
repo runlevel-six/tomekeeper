@@ -313,6 +313,11 @@ func (s *Server) mountWeb(mux *http.ServeMux) {
 	// a page of its own.
 	mux.HandleFunc("GET /list", s.requireUser(s.handleListPane))
 
+	// Adding a tag to an article by name, and taking one off it. Both are POSTs with a
+	// path of their own: a tag is made by the first and can be deleted by the second.
+	mux.HandleFunc("POST /articles/{id}/tags", s.requireUser(s.handleAddTag))
+	mux.HandleFunc("POST /articles/{id}/tags/{tag}/remove", s.requireUser(s.handleRemoveTag))
+
 	mux.HandleFunc("POST /articles/{id}/read", s.requireUser(s.handleToggleRead))
 	mux.HandleFunc("POST /articles/{id}/star", s.requireUser(s.handleToggleStar))
 	mux.HandleFunc("POST /articles/{id}/keep", s.requireUser(s.handleToggleKept))

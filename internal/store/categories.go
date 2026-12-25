@@ -235,6 +235,17 @@ func (s *Store) CategoryByName(ctx context.Context, userID UserID, name string) 
 	return id, nil
 }
 
+// CategoryName is what one of a reader's categories is called. Somebody else's is
+// reported as not found, for the reason ArticleForUser gives.
+func (s *Store) CategoryName(ctx context.Context, userID UserID, id CategoryID) (string, error) {
+	var name string
+	if err := s.pool.QueryRow(ctx,
+		`SELECT name FROM categories WHERE id = $2 AND user_id = $1`, userID, id).Scan(&name); err != nil {
+		return "", fmt.Errorf("reading category %d for user %d: %w", id, userID, err)
+	}
+	return name, nil
+}
+
 // SetFeedCategory files one feed under a category, or under none.
 //
 // A nil category means no category, which is the absence of a row rather than a row
