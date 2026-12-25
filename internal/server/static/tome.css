@@ -955,7 +955,7 @@ kbd {
 }
 .tags-label { color: var(--ink-soft); }
 .tag-item { display: inline-flex; align-items: center; min-width: 0; }
-.tag-item .tag { min-width: 0; margin-right: 0; }
+.tag-item .tag { min-width: 0; margin-right: 0; border-radius: 1em; }
 .tag-item form { flex: none; }
 /* Quiet until it is wanted, and large enough for a thumb whatever the text size. */
 .tag-remove {
@@ -967,7 +967,7 @@ kbd {
   color: var(--ink-soft);
   line-height: 1;
 }
-.tag-add[open] { flex: 1 1 100%; }
+.tag-add[open] { flex: 1 1 100%; min-width: 0; }
 .tag-add form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
 .tag-add input {
   flex: 1 1 10rem;
@@ -1066,7 +1066,7 @@ kbd {
   overflow-wrap: anywhere;
   padding: 0.1em 0.6em;
   border: 1px solid var(--accent);
-  border-radius: 999px;
+  border-radius: 1em;
 }
 .search .placeholder, .search .count { overflow-wrap: anywhere; }
 .results { list-style: none; padding: 0; margin: 1.5rem 0 0; }

@@ -310,6 +310,9 @@ type searchPage struct {
 	// rather than ordered, so it grants no previous/next — see streamSpec.Ordered.
 	From string
 
+	// Beside says this is drawn next to an article, which has focus and keeps it.
+	Beside bool
+
 	// Clear is this search with its words and no filters.
 	Clear string
 
@@ -340,7 +343,7 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	// only what was chosen, which is the one worth keeping, and is the same one however
 	// the search was arrived at.
 	if f.blank && f.unreadable == "" {
-		http.Redirect(w, r, f.path(), http.StatusSeeOther)
+		http.Redirect(w, r, f.path(), http.StatusSeeOther) //nolint:gosec // always /search on this host
 		return
 	}
 
@@ -381,6 +384,7 @@ func (s *Server) drawSearch(w http.ResponseWriter, r *http.Request, spec streamS
 
 	if pane {
 		page.pageData = s.fragmentPageData(r, spec.Nav)
+		page.Beside = true
 		// No sidebar to draw here, but the form chooses from the same names.
 		s.offerFilters(r.Context(), userID, &page, s.sidebarFor(r, userID))
 		s.renderPane(w, "list", "search", "list", page)

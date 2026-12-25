@@ -32,7 +32,7 @@
 
   <form class="search-form" method="get" action="/search" role="search">
     <div class="search-words">
-      <input type="search" name="q" value="{{.Filters.Text}}"{{if not .Results}} autofocus{{end}}
+      <input type="search" name="q" value="{{.Filters.Text}}"{{if not (or .Results .Beside)}} autofocus{{end}}
              placeholder="words, &quot;a phrase&quot;, OR, -excluded"
              aria-label="Search the archive">
       <button type="submit">Search</button>

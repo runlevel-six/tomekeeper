@@ -58,6 +58,11 @@ has finished with it. Any one of these keeps it, for everyone:
 | **Read recently** | Not until it is older than the configured window. |
 | **Read, but with no recorded time** | Never expires. Possible for anything marked read before read timestamps existed; the ambiguity resolves toward keeping. |
 
+**Tagging protects nothing.** A tag says what an article is about and not that it is to be
+kept, so a tagged article expires like any other. Its tags stay with its record, as the
+table under [What is actually deleted](#what-is-actually-deleted) says. Star or keep an
+article to hold on to it.
+
 **Marking read on scroll feeds this queue.** With that preference on, articles reach
 "read recently" by being scrolled past rather than by being opened, so the expiry
 window starts counting on more of the archive and starts counting sooner. Two things

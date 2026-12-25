@@ -209,9 +209,10 @@ func TestMarkAllReadRefusesAListItCannotScope(t *testing.T) {
 	bobFeed := "feed:" + strconv.FormatInt(int64(tr.bobFeed), 10)
 
 	for _, token := range []string{
-		"search:alpaca", // ranked, not filtered — the dangerous one
-		"attention",     // a worklist, selected by fetch status
-		"starred",       // hand-picked, one article at a time
+		"search:alpaca",                     // ranked, not filtered — the dangerous one
+		"search-filtered:q=alpaca&unread=1", // filtered, and by nothing a mark could use
+		"attention",                         // a worklist, selected by fetch status
+		"starred",                           // hand-picked, one article at a time
 		"saved",
 		"nonsense",
 		"feed:0",

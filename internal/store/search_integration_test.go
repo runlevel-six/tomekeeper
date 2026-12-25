@@ -281,29 +281,54 @@ func TestSearchPerformanceAt10kArticles(t *testing.T) {
 	}
 
 	// --- the guard that means the same thing on every machine ---
-	plan, err := s.Search().ExplainQuery(ctx, userID, store.SearchQuery{Text: "needle"})
-	if err != nil {
-		t.Fatalf("ExplainQuery() = %v", err)
+	//
+	// With filters as well as without. They are applied to what the two branches found,
+	// so none of them may cost a branch its index.
+	if err := s.AddTag(ctx, userID, firstBulk(t, pool), "bulk"); err != nil {
+		t.Fatalf("AddTag() = %v", err)
 	}
-	t.Logf("query plan:\n%s", plan)
+	tags, err := s.ListTagNames(ctx, userID)
+	if err != nil || len(tags) != 1 {
+		t.Fatalf("ListTagNames() = %v, %v", tags, err)
+	}
+	from, to := time.Now().AddDate(0, 0, -3), time.Now()
 
-	if !strings.Contains(plan, "article_content_tsv_idx") {
-		t.Errorf("the search plan does not use the full-text index, so it is scanning:\n%s", plan)
-	}
-	if strings.Contains(plan, "Seq Scan on article_content") {
-		t.Errorf("the search plan sequentially scans article_content:\n%s", plan)
-	}
-	// The title index, and the reason this assertion exists: written as one WHERE
-	// clause with `c.tsv @@ tsq OR a.title_tsv @@ tsq`, PostgreSQL cannot bitmap two
-	// indexes on *different relations* and falls back to scanning both tables — a cost
-	// estimate of 93,645 here, against a plan that had been using the GIN. The query
-	// gathers the two kinds of hit in separate branches for exactly this reason, and
-	// that is invisible in a correctness test.
-	if !strings.Contains(plan, "articles_title_tsv_idx") {
-		t.Errorf("the search plan does not use the title index, so titles are being scanned:\n%s", plan)
-	}
-	if strings.Contains(plan, "Seq Scan on articles") {
-		t.Errorf("the search plan sequentially scans articles:\n%s", plan)
+	for name, q := range map[string]store.SearchQuery{
+		"no filter":         {},
+		"unread":            {UnreadOnly: true},
+		"starred":           {StarredOnly: true},
+		"a feed":            {FeedID: feedID},
+		"no category":       {Categorized: true},
+		"a tag":             {TagID: tags[0].ID},
+		"dates":             {From: &from, To: &to},
+		"all of them":       {UnreadOnly: true, StarredOnly: true, FeedID: feedID, Categorized: true, TagID: tags[0].ID, From: &from, To: &to},
+		"beside an article": {UnreadOnly: true, ReadWithin: time.Hour},
+	} {
+		q.Text = "needle"
+		plan, err := s.Search().ExplainQuery(ctx, userID, q)
+		if err != nil {
+			t.Fatalf("%s: ExplainQuery() = %v", name, err)
+		}
+		t.Logf("query plan with %s:\n%s", name, plan)
+
+		if !strings.Contains(plan, "article_content_tsv_idx") {
+			t.Errorf("%s: the search plan does not use the full-text index, so it is scanning:\n%s", name, plan)
+		}
+		if strings.Contains(plan, "Seq Scan on article_content") {
+			t.Errorf("%s: the search plan sequentially scans article_content:\n%s", name, plan)
+		}
+		// The title index, and the reason this assertion exists: written as one WHERE
+		// clause with `c.tsv @@ tsq OR a.title_tsv @@ tsq`, PostgreSQL cannot bitmap two
+		// indexes on *different relations* and falls back to scanning both tables — a cost
+		// estimate of 93,645 here, against a plan that had been using the GIN. The query
+		// gathers the two kinds of hit in separate branches for exactly this reason, and
+		// that is invisible in a correctness test.
+		if !strings.Contains(plan, "articles_title_tsv_idx") {
+			t.Errorf("%s: the search plan does not use the title index, so titles are being scanned:\n%s", name, plan)
+		}
+		if strings.Contains(plan, "Seq Scan on articles") {
+			t.Errorf("%s: the search plan sequentially scans articles:\n%s", name, plan)
+		}
 	}
 
 	// --- the measurement, reported always ---
@@ -350,6 +375,18 @@ func TestSearchPerformanceAt10kArticles(t *testing.T) {
 	if !strict {
 		t.Log("timings are reported only; set TOME_PERF_STRICT=1 on target hardware to enforce the 200ms criterion")
 	}
+}
+
+// firstBulk is one of seedBulk's articles.
+func firstBulk(t *testing.T, pool *pgxpool.Pool) store.ArticleID {
+	t.Helper()
+
+	var id store.ArticleID
+	if err := pool.QueryRow(t.Context(),
+		`SELECT min(id) FROM articles WHERE url_canonical LIKE '%/bulk/%'`).Scan(&id); err != nil {
+		t.Fatalf("finding a bulk article: %v", err)
+	}
+	return id
 }
 
 // seedBulk inserts n articles with bodies and feed references in a handful of

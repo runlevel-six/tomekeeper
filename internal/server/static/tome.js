@@ -23,6 +23,13 @@
 (function () {
   "use strict";
 
+  // htmx notes the address of every page it loads on in the browser's session storage,
+  // for a history of its own that is not used here. The address of a search is what the
+  // reader typed, and an article opened from one carries it too, so the note goes.
+  try {
+    window.sessionStorage.removeItem("htmx-current-path-for-history");
+  } catch (e) { /* without storage there is no note */ }
+
   var selected = -1;
 
   // What a list is made of: the articles of a list, or the results of a search.

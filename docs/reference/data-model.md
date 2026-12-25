@@ -393,12 +393,17 @@ User-scoped annotation.
 | `article_tags` | `article_id`, `tag_id` | The join. It has no `user_id` of its own, so the scope has to be enforced from both sides — the article must be visible *and* the tag must be the reader's. |
 | `highlights` | `id`, `article_id`, `user_id`, `quote`, `note`, `created_at` | A passage and an optional note. |
 
-**Both are readable and neither is yet writable.** The web interface lists tags on
-the Feeds page and serves `/tags/{id}` as a stream, but nothing in the application
-creates a tag or attaches one — there is no control for it. `highlights` is not
-read or written anywhere at all.
+**Tags are written in two places**: by a reader, on the article itself, and by an
+import. The Feeds page lists them, `/tags/{id}` is each one's articles, and a search can
+be narrowed to one. See [Tagging an article](cli.md#tagging-an-article).
 
-They are in the schema early because retrofitting a `user_id` onto an annotation
+A tag exists for as long as an article carries it. Taking it off the last one deletes its
+row in the same transaction. A tag does not protect an article from retention.
+
+**Highlights are written by imports only.** The article page shows them below the text,
+an export carries them, and there is no control that makes or changes one.
+
+Both were in the schema early because retrofitting a `user_id` onto an annotation
 table means a migration over data that already exists, and because the shape is
 what fixes the scoping rule while it is still cheap to get right.
 

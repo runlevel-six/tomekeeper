@@ -184,7 +184,7 @@ function parse(html) {
     } else if (m[2]) {
       const el = new Node(m[2]);
       for (const a of m[3].matchAll(/([\w-]+)(?:="([^"]*)")?/g)) {
-        el.setAttribute(a[1], (a[2] ?? "").replaceAll("&amp;", "&"));
+        el.setAttribute(a[1], (a[2] ?? "").replaceAll("&quot;", `"`).replaceAll("&amp;", "&"));
       }
       at.append(el);
       if (!voids.has(m[2])) at = el;
@@ -222,7 +222,17 @@ function row(id, from, read) {
     `<p class="excerpt">Words</p>${controls(id, { read })}</article>`;
 }
 
+// A search is its form and its results. A result has no buttons, and the list nothing to
+// mark on the way past or at its end.
+function searchMarkup({ from, ids, read = [] }) {
+  return `<div class="search" data-title="Search — Tomekeeper"><form class="search-form" action="/search">` +
+    `<input name="q"><button class="go">Search</button><a class="clear" href="/search?q=x">Clear filters</a></form>` +
+    ids.map((id) => `<div class="result${read.includes(id) ? " is-read" : ""}" data-article="${id}">` +
+      `<h2><a href="/articles/${id}?from=${encodeURIComponent(from)}">Article ${id}</a></h2></div>`).join("") + `</div>`;
+}
+
 export function listMarkup({ from = "unread", ids, read = [] }) {
+  if (from.startsWith("search")) return searchMarkup({ from, ids, read });
   return `<div class="stream" data-keyboard="stream" data-title="Unread — Tomekeeper" data-mark-on-scroll="1">` +
     ids.map((id) => row(id, from, read.includes(id))).join("") +
     `<div class="stream-end" data-pull-to-mark=""><a class="mark-read" href="/mark-read?from=${from}">Mark</a></div></div>`;
@@ -231,16 +241,19 @@ export function listMarkup({ from = "unread", ids, read = [] }) {
 export function articleMarkup(id, { from = "unread", up = "/", ids = [] } = {}) {
   const i = ids.indexOf(id);
   const link = (rel, other) => (other === undefined ? ""
-    : `<a rel="${rel}" href="/articles/${other}?from=${from}">${rel}</a>`);
+    : `<a rel="${rel}" href="/articles/${other}?from=${encodeURIComponent(from)}">${rel}</a>`);
   return `<article class="reader" data-article="${id}" data-title="Article ${id} — Tomekeeper">` +
-    `<nav class="reader-nav"><a class="back" rel="up" href="${up}">Unread</a>` +
+    `<nav class="reader-nav"><a class="back" rel="up" href="${attr(up)}">Unread</a>` +
     link("prev", i > 0 ? ids[i - 1] : undefined) +
     link("next", i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined) +
     `</nav><h1>Article ${id}</h1>${controls(id, { place: "reader-", read: true })}` +
     `<div class="body"><p>Prose <a href="https://example.com/">away</a></p></div></article>` +
-    `<section class="reader-bar"><a rel="up" href="${up}">Back</a>${controls(id, { place: "bar-", read: true })}` +
+    `<section class="reader-bar"><a rel="up" href="${attr(up)}">Back</a>${controls(id, { place: "bar-", read: true })}` +
     `${link("next", i >= 0 && i < ids.length - 1 ? ids[i + 1] : undefined)}</section>`;
 }
+
+// As the templates escape an address, and parse undoes it.
+const attr = (value) => value.replaceAll("&", "&amp;").replaceAll(`"`, "&quot;");
 
 const head = (open) =>
   `<button class="list-toggle" aria-controls="list-pane" aria-expanded="true" hidden>Hide list</button>` +
@@ -250,34 +263,37 @@ const head = (open) =>
 
 /**
  * page is "list", "article" (opened from a list), "bare" (an article opened from
- * nowhere), or "search". browser carries what outlives one document: storage, and the
- * browser's history.
+ * nowhere), or "form", a search with nothing found yet. from and listPath are the list's
+ * token and its page. storage, session and history are what outlives one document: the
+ * browser's two stores, and its history.
  */
 export function open({
   page = "list", ids = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], id = 1, read = [],
   width = 1200, height = 500, scripting = true, storage = new Map(),
-  history = null, scrollY = 0, hold = false,
+  session = new Map(), history = null, scrollY = 0, hold = false, from = "unread", listPath = "/",
 } = {}) {
   const document = new Node("#document");
-  const from = "unread";
-  const listPath = "/";
-  const start = { list: listPath, article: `/articles/${id}?from=${from}`, bare: `/articles/${id}`, search: "/search?q=x" }[page];
+  const start = {
+    list: listPath, article: `/articles/${id}?from=${encodeURIComponent(from)}`, bare: `/articles/${id}`, form: "/search",
+  }[page];
+  // Results have no article before or after them.
+  const opened = (n) => articleMarkup(n, { from, up: listPath, ids: from.startsWith("search") ? [] : ids });
 
   let main;
   if (page === "list") {
-    main = `<div class="list-pane" id="list-pane" data-from="${from}" data-path="${listPath}">${listMarkup({ ids, read })}</div>` +
+    main = `<div class="list-pane" id="list-pane" data-from="${attr(from)}" data-path="${attr(listPath)}">${listMarkup({ from, ids, read })}</div>` +
       `<div class="article-pane" id="article-pane" hidden>${head(false)}<div class="article-slot"></div></div>`;
   } else if (page === "article") {
-    main = `<div class="list-pane" id="list-pane" data-from="${from}" data-path="${listPath}" hidden></div>` +
-      `<div class="article-pane" id="article-pane">${head(true)}<div class="article-slot">${articleMarkup(id, { ids })}</div></div>`;
+    main = `<div class="list-pane" id="list-pane" data-from="${attr(from)}" data-path="${attr(listPath)}" hidden></div>` +
+      `<div class="article-pane" id="article-pane">${head(true)}<div class="article-slot">${opened(id)}</div></div>`;
   } else if (page === "bare") {
     main = articleMarkup(id);
   } else {
-    main = `<div class="stream" data-keyboard="stream">${ids.map((n) => row(n, "search:x", false)).join("")}</div>`;
+    main = searchMarkup({ from: "search:", ids: [] });
   }
   document.append(parse(
     `<body data-unread="9"><header class="chrome"><span class="badge count">9</span>` +
-    `<a class="tool reload" href="${start}">Reload</a></header>` +
+    `<a class="tool reload" href="${attr(start)}">Reload</a></header>` +
     `<nav class="sidebar"><button class="shortcuts-open">Keyboard shortcuts</button></nav><main>${main}</main>` +
     `<div class="shortcuts" id="shortcuts"><h2>Keyboard shortcuts</h2><button>Close</button></div></body>`));
   const body = document.children[0];
@@ -325,9 +341,9 @@ export function open({
     if (!displayed(el)) return zero;
     const box = (top, h) => ({ top, bottom: top + h, left: 0, width: 300, height: h });
     if (el === pane()) return box(split() ? 0 : -window.scrollY, state.height);
-    const entry = el.closest(".entry");
+    const entry = el.closest(".entry, .result");
     if (entry) {
-      const index = document.querySelectorAll(".entry").indexOf(entry);
+      const index = document.querySelectorAll(".entry, .result").indexOf(entry);
       const scrolled = split() && pane() ? pane().scrollTop : window.scrollY;
       return box(index * rowHeight - scrolled, rowHeight);
     }
@@ -373,7 +389,7 @@ export function open({
   });
   Object.defineProperty(Node.prototype, "scrollHeight", {
     configurable: true,
-    get() { return this.querySelectorAll(".entry").length * rowHeight; },
+    get() { return this.querySelectorAll(".entry, .result").length * rowHeight; },
   });
   const focused = [];
 
@@ -397,8 +413,8 @@ export function open({
   const requests = [];
   const server = {
     article: (n) => ({ headers: { "Tome-Pane": "article", "HX-Trigger": `{"tome:unread":{"count":${20 - n}}}` },
-      html: articleMarkup(n, { ids }) + controls(n, { oob: true, read: true }) }),
-    list: () => ({ headers: { "Tome-Pane": "list" }, html: listMarkup({ ids, read }) }),
+      html: opened(n) + controls(n, { oob: true, read: true }) }),
+    list: () => ({ headers: { "Tome-Pane": "list" }, html: listMarkup({ from, ids, read }) }),
   };
   function fetch(url, options) {
     return new Promise((resolve, reject) => {
@@ -480,6 +496,10 @@ export function open({
       if (!storage) throw new Error("storage is unavailable");
       return { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => { storage.set(k, v); } };
     },
+    get sessionStorage() {
+      if (!storage) throw new Error("storage is unavailable");
+      return { removeItem: (k) => { session.delete(k); } };
+    },
     getComputedStyle: () => ({ overflowX: "visible" }),
     location,
     history: {
@@ -549,8 +569,8 @@ export function open({
     document, window, body, storage, requests, server, left, pressed, sent, focused, historyCalls, entries, asked,
     settle, frame,
     $: (selector) => document.querySelector(selector),
-    row: (n) => document.querySelector(`.entry[data-article='${n}']`),
-    link: (n) => document.querySelector(`.entry[data-article='${n}'] h2 a`),
+    row: (n) => document.querySelector(`.entry[data-article='${n}'], .result[data-article='${n}']`),
+    link: (n) => document.querySelector(`.entry[data-article='${n}'] h2 a, .result[data-article='${n}'] h2 a`),
     get list() { return pane(); },
     get button() { return document.querySelector(".list-toggle"); },
     get url() { return entries[at].url; },
