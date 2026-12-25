@@ -23,7 +23,17 @@
 (function () {
   "use strict";
 
+  // htmx notes the address of every page it loads on in the browser's session storage,
+  // for a history of its own that is not used here. The address of a search is what the
+  // reader typed, and an article opened from one carries it too, so the note goes.
+  try {
+    window.sessionStorage.removeItem("htmx-current-path-for-history");
+  } catch (e) { /* without storage there is no note */ }
+
   var selected = -1;
+
+  // What a list is made of: the articles of a list, or the results of a search.
+  var rowSelector = ".entry, .result";
 
   // Mirrors the unread count onto the installed app's icon.
   //
@@ -331,7 +341,8 @@
     var listPane = document.querySelector(".list-pane");
     var articlePane = document.querySelector(".article-pane");
 
-    // Nothing to show side by side: search, the settings, an article from a bare link.
+    // Nothing to show side by side: a search form with no results yet, the settings, an
+    // article from a bare link.
     if (!listPane || !articlePane) {
       var no = function () { return false; };
       return {
@@ -352,11 +363,15 @@
     var listPath = listPane.getAttribute("data-path");
 
     var open = !!slot.querySelector(".reader");
-    var loaded = !!listPane.querySelector(".stream");
+    var loaded = !!listRoot();
     var loading = false;
     var failed = false;
 
     function on() { return !!(wide && wide.matches); }
+
+    // The list in its half of the page, or null before it has come. A search is its form
+    // and its results.
+    function listRoot() { return listPane.querySelector(".stream, .search"); }
 
     function here() { return window.location.pathname + window.location.search; }
 
@@ -589,7 +604,7 @@
         loaded = true;
         // Coming back to an article's own page: the list as it was left.
         if (entry && entry.key === entryKey && entry.list) listPane.scrollTop = entry.list;
-        if (!open) retitle(listPane.querySelector(".stream"));
+        if (!open) retitle(listRoot());
         selectOpen();
         scrollMark.reset();
       }).catch(function () {
@@ -694,7 +709,7 @@
       arriving = null;
       if (on()) window.scrollTo(0, 0);
 
-      retitle(listPane.querySelector(".stream"));
+      retitle(listRoot());
       reloadsHere();
 
       // Focus was in the article that has gone.
@@ -760,7 +775,7 @@
       if (!link || (link.target && link.target !== "_self")) return;
       var page = link.getAttribute("href");
 
-      if (link.closest(".entry") || link.closest(".reader-nav")) {
+      if (link.closest(rowSelector) || link.closest(".reader-nav")) {
         if (isArticle(page)) {
           event.preventDefault();
           load(page, page !== here(), 0);
@@ -886,12 +901,14 @@
 
   // Every row of the list, whether or not the list is on screen.
   function rows() {
-    return Array.prototype.slice.call(document.querySelectorAll(".entry"));
+    return Array.prototype.slice.call(document.querySelectorAll(rowSelector));
   }
 
-  // The rows there are to move among: none, while the list is out of sight.
+  // The rows there are to move among: none, while the list is out of sight. Search
+  // results are links to follow until they stand beside an article, and rows only there.
   function entries() {
-    return split.listRendered() ? rows() : [];
+    if (!split.listRendered()) return [];
+    return split.on() ? rows() : rows().filter(function (row) { return row.classList.contains("entry"); });
   }
 
   // selectRow marks one row, or none: an article can be open that the list has not
@@ -943,15 +960,14 @@
   }
 
   // Clicks the toggle inside the selected entry, or the open article's when no entry
-  // is selected.
+  // is selected or the one that is has no buttons, which is so of a search result.
   // Going through the button rather than issuing a request means htmx swaps the
   // control exactly as it would on a click, and the page needs no separate code
   // path for keyboard-driven changes.
   function press(which) {
-    var scope = current() || document.querySelector(".reader");
-    if (!scope) return;
-
-    var button = toggleIn(scope, which);
+    var row = current();
+    var reader = document.querySelector(".reader");
+    var button = (row && toggleIn(row, which)) || (reader && toggleIn(reader, which));
     if (button) button.click();
   }
 
@@ -1399,17 +1415,17 @@
       return;
     }
 
-    // Enter on a control in the sidebar, or on a button that opens it or the shortcuts,
-    // is for that control. Below, it opens the selected entry and stops the browser
-    // acting on it.
+    // Enter on a control in the sidebar, on a button that opens it or the shortcuts, or
+    // among an article's tags or a search's filters, is for that control. Below, it opens
+    // the selected entry and stops the browser acting on it.
     if (event.key === "Enter" && event.target && event.target.closest &&
-        event.target.closest(".sidebar, .sidebar-open, .shortcuts-open")) return;
+        event.target.closest(".sidebar, .sidebar-open, .shortcuts-open, .article-tags, .search-form")) return;
 
     // The same beside an article, where there are controls on both sides and focus is
     // often on one. A headline in the list is left out: Enter there opens it.
     if (event.key === "Enter" && split.on() && event.target && event.target.closest) {
       var control = event.target.closest("a, button, summary");
-      if (control && !(control.tagName === "A" && control.closest(".entry") && current())) return;
+      if (control && !(control.tagName === "A" && control.closest(rowSelector) && current())) return;
     }
 
     // The arrows are the list's when it has something to move among and the reader is
@@ -1508,7 +1524,7 @@
   // selection can scroll the list, and the row is meant to stay where it was.
   document.addEventListener("click", function (event) {
     if (rowSwipe.pressing()) return;
-    var entry = event.target.closest ? event.target.closest(".entry") : null;
+    var entry = event.target.closest ? event.target.closest(rowSelector) : null;
     if (!entry) return;
     var index = entries().indexOf(entry);
     if (index >= 0) select(index);

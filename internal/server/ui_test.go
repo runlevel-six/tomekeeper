@@ -226,11 +226,10 @@ func TestEveryTemplateClassIsStyledOrExempt(t *testing.T) {
 		// reading time are part of the same line as the date beside them.
 		"byline":       "inline article metadata",
 		"length":       "inline article metadata",
-		"tags":         "inline article metadata",
 		"signed-in-as": "inline chrome text",
 		"signout":      "a form that is one button in the chrome",
 		"secondary":    "a navigation link that takes the nav's own styling",
-		"starred":      "names which search filter is in force; no appearance of its own",
+		"starred":      "the star on a search result; no appearance of its own",
 	}
 
 	css, err := assets.ReadFile("static/tome.css")

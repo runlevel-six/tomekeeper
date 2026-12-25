@@ -939,12 +939,79 @@ kbd {
   border: 1px solid var(--rule);
   border-radius: 999px;
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
+/* An article's tags, and changing them. A tag can be a hundred characters with no space
+   among them, so every part of this wraps and none of it can be wider than the page. */
+.article-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin: 0.6rem 0;
+  font-family: var(--font-ui);
+  font-size: var(--reader-support);
+}
+.tags-label { color: var(--ink-soft); }
+.tag-item { display: inline-flex; align-items: center; min-width: 0; }
+.tag-item .tag { min-width: 0; margin-right: 0; border-radius: 1em; }
+.tag-item form { flex: none; }
+/* Quiet until it is wanted, and large enough for a thumb whatever the text size. */
+.tag-remove {
+  min-width: max(1.9rem, 28px);
+  min-height: max(1.9rem, 28px);
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--ink-soft);
+  line-height: 1;
+}
+.tag-add[open] { flex: 1 1 100%; min-width: 0; }
+.tag-add form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
+.tag-add input {
+  flex: 1 1 10rem;
+  min-width: 0;
+  max-width: calc(20rem * var(--layout));
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.35rem 0.6rem;
+}
+.tag-add input:focus-visible { border-color: var(--accent); outline: none; }
+.tag-problem { margin: 0.5rem 0 0; color: var(--error); }
+
+/* A details element whose summary looks like the button it is. */
+.tag-add > summary,
+.search-filters > summary {
+  display: inline-block;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.tag-add > summary:hover,
+.search-filters > summary:hover { border-color: var(--accent); color: var(--accent); }
+.tag-add > summary:focus-visible,
+.search-filters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The arrow says it opens. Drawn here, because the browsers do not agree on where their
+   own goes once the summary is not a list item. */
+.search-filters > summary::after { content: " ▾"; }
+.search-filters[open] > summary::after { content: " ▴"; }
+
+/* A name of any length, in the heading and in the way back to the list. */
+.page-head h1, .reader-nav .back { min-width: 0; overflow-wrap: anywhere; }
+
 /* Search. */
-.search form { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.search-form { margin-bottom: 0.75rem; }
+.search-words { display: flex; gap: 0.5rem; margin-bottom: 0.6rem; }
 .search input[type="search"] {
   flex: 1;
+  min-width: 0;
   font: inherit;
   color: var(--ink);
   background: var(--surface);
@@ -952,6 +1019,56 @@ kbd {
   border-radius: 4px;
   padding: 0.5rem 0.7rem;
 }
+.search-filters { font-family: var(--font-ui); font-size: 0.85rem; }
+/* As many columns as there is room for: one beside an article or on a phone, and one at
+   any width once the text is large enough. */
+.search-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 0.75rem;
+  margin-top: 0.6rem;
+  padding: 0.9rem;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+}
+.search-fields label { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; color: var(--ink-soft); }
+.search-fields label.checkbox { flex-direction: row; align-items: center; gap: 0.5rem; color: var(--ink); }
+/* The width is the column's. A select is otherwise as wide as its longest feed. */
+.search-fields select,
+.search-fields input[type="date"] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+}
+.search-fields select:focus-visible,
+.search-fields input[type="date"]:focus-visible { border-color: var(--accent); outline: none; }
+.search-fields .hint,
+.search-fields button { grid-column: 1 / -1; margin: 0; }
+.search-fields button { justify-self: start; }
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin: 0.6rem 0 0;
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+}
+.active-filters-label { color: var(--ink-soft); }
+.active-filter {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.1em 0.6em;
+  border: 1px solid var(--accent);
+  border-radius: 1em;
+}
+.search .placeholder, .search .count { overflow-wrap: anywhere; }
 .results { list-style: none; padding: 0; margin: 1.5rem 0 0; }
 .result { padding: 1rem 0; border-bottom: 1px solid var(--rule); }
 .result h2 a { color: var(--ink); text-decoration: none; }
@@ -2024,7 +2141,15 @@ kbd {
   /* The list at a third of the width it has as a page. */
   .list-pane h1 { font-size: 1.25rem; margin-bottom: 0.75rem; }
   .list-pane h2 { font-size: 1.02rem; }
-  .list-pane .entry { padding: 0.9rem 0.6rem; gap: 0.7rem; }
+  .list-pane .entry,
+  .list-pane .result { padding: 0.9rem 0.6rem; gap: 0.7rem; }
+  /* Results are rows to move among only here, so this is the only place one is selected. */
+  .list-pane .result { border-left: 3px solid transparent; }
+  .list-pane .result.is-selected {
+    border-left-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 6%, transparent);
+  }
+  .list-pane .snippet { font-size: 0.88rem; overflow-wrap: anywhere; }
   .list-pane .thumb img { width: 4rem; height: 4rem; }
   .list-pane .meta { gap: 0.25rem 0.6rem; }
   .list-pane .excerpt { font-size: 0.88rem; }

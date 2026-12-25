@@ -32,6 +32,11 @@ const (
 	streamCategory = "category:"
 	streamSearch   = "search:"
 
+	// A search with filters, which is the query string of its page. A prefix of its own,
+	// because everything after "search:" is the reader's words, whatever they look like:
+	// tokens made before there were filters still mean what they did.
+	streamFilteredSearch = "search-filtered:"
+
 	// The unread list narrowed to one category — two dimensions in one token.
 	//
 	// The variable part stays last, which is the constraint the whole grammar rests
@@ -71,6 +76,19 @@ type streamSpec struct {
 	// worklist rather than a reading order.
 	Ordered bool
 
+	// Beside says whether this list is shown beside an article opened from it, where
+	// there is room for both.
+	//
+	// Apart from Ordered, because looking down a list while reading does not need the
+	// list to be a reading order. Search is the one that has this and not that: a reader
+	// picks from its results, and the next best match is still not the next article.
+	// Opt-in like the rest. The attention queue is a table of repairs, and a page.
+	Beside bool
+
+	// Search is the search this list is the results of, nil for every other list. Its
+	// contents are a query of their own and not Query, which stays empty.
+	Search *searchRequest
+
 	// Narrowable says whether this list offers the category control.
 	//
 	// Opt-in, like Markable, because for most lists narrowing by category is either
@@ -87,7 +105,7 @@ type streamSpec struct {
 	// Opt-in, and the reason is not taste. Marking a list read applies Query to
 	// every article it selects, so a list whose Query does not describe its
 	// contents would mark something else entirely: search and the attention queue
-	// both carry an empty Query — they are built from a query string and a status
+	// both carry an empty Query — they are built from a search request and a status
 	// filter respectively — and offering them this control would mark the reader's
 	// whole archive read from a page showing four results. A new stream is
 	// therefore unmarkable until somebody says otherwise.
@@ -120,8 +138,6 @@ func tagStream(id store.TagID) string   { return streamTag + strconv.FormatInt(i
 // folder — so it gets a token like any other, and the emptiness is carried in the
 // argument rather than by leaving the token off.
 func categoryStream(name string) string { return streamCategory + name }
-
-func searchStream(text string) string { return streamSearch + text }
 
 // categoryPill is one entry in the control that narrows a list by category.
 type categoryPill struct {
@@ -243,7 +259,7 @@ func feedPath(id store.FeedID) string {
 
 // streamSpecFor resolves a token to the list it names.
 //
-// Reports false for a token it does not recognize, or one naming a feed this
+// Reports false for a token it does not recognize, or one naming a feed or a tag this
 // reader does not have. Callers treat that as "no list": the article still
 // renders, without the controls that would have needed one. That is the right
 // failure for a hand-edited URL, and it is also what a reader gets from a link
@@ -286,7 +302,12 @@ func (s *Server) streamSpecFor(ctx context.Context, userID store.UserID, token s
 		if err != nil || id <= 0 {
 			return streamSpec{}, false
 		}
-		return s.tagSpec(store.TagID(id)), true
+		tag, err := s.store.GetTag(ctx, userID, store.TagID(id))
+		if err != nil {
+			// The same as for a feed, and so is what its page answers.
+			return streamSpec{}, false
+		}
+		return s.tagSpec(tag), true
 
 	case strings.HasPrefix(token, streamUnreadCategory):
 		// Tested before the category prefix only for readability; the two cannot
@@ -301,12 +322,12 @@ func (s *Server) streamSpecFor(ctx context.Context, userID store.UserID, token s
 		return s.categorySpec(arg(streamCategory)), true
 
 	case strings.HasPrefix(token, streamSearch):
-		text := arg(streamSearch)
-		return streamSpec{
-			Token: token, Nav: "search",
-			Heading: "Search",
-			Path:    "/search?" + url.Values{"q": {text}}.Encode(),
-		}, true
+		// Taken whole, and shown as it is: the token of the list has to be the one the
+		// article was opened with.
+		return s.searchTokenSpec(ctx, userID, searchFilters{Text: arg(streamSearch)}, token)
+
+	case strings.HasPrefix(token, streamFilteredSearch):
+		return s.searchTokenSpec(ctx, userID, parseSearchFilters(arg(streamFilteredSearch)), token)
 	}
 
 	return streamSpec{}, false
@@ -318,6 +339,7 @@ func (s *Server) unreadSpec() streamSpec {
 		Empty:          "Nothing unread. The worker fills this in as feeds are polled.",
 		Query:          store.StreamQuery{UnreadOnly: true},
 		Ordered:        true,
+		Beside:         true,
 		Narrowable:     true,
 		Markable:       true,
 		ScrollMarkable: true,
@@ -345,6 +367,7 @@ func (s *Server) unreadCategorySpec(name string) streamSpec {
 			"carried is still in the archive, under Categories.",
 		Query:          store.StreamQuery{UnreadOnly: true, Category: name, Categorized: true},
 		Ordered:        true,
+		Beside:         true,
 		Narrowable:     true,
 		Markable:       true,
 		ScrollMarkable: true,
@@ -368,6 +391,7 @@ func (s *Server) allSpec() streamSpec {
 		Token: streamAll, Nav: "all", Heading: "Everything", Path: "/all",
 		Empty:      "The archive is empty. Import feeds and run the worker.",
 		Ordered:    true,
+		Beside:     true,
 		Narrowable: true,
 		Markable:   true,
 	}
@@ -379,6 +403,7 @@ func (s *Server) starredSpec() streamSpec {
 		Empty:   "Nothing starred yet. Press s on an article, or use the button in the reader.",
 		Query:   store.StreamQuery{StarredOnly: true},
 		Ordered: true,
+		Beside:  true,
 	}
 }
 
@@ -388,6 +413,7 @@ func (s *Server) savedSpec() streamSpec {
 		Empty:   "Nothing saved yet. Paste a link above to archive a page.",
 		Query:   store.StreamQuery{SavedOnly: true},
 		Ordered: true,
+		Beside:  true,
 	}
 }
 
@@ -398,17 +424,19 @@ func (s *Server) feedSpec(feed store.Feed) streamSpec {
 		Empty:    "Nothing stored from this feed yet.",
 		Query:    store.StreamQuery{FeedID: feed.ID},
 		Ordered:  true,
+		Beside:   true,
 		Markable: true,
 	}
 }
 
-func (s *Server) tagSpec(id store.TagID) streamSpec {
+func (s *Server) tagSpec(tag store.Tag) streamSpec {
 	return streamSpec{
-		Token: tagStream(id), Nav: "tags", Heading: "Tagged",
-		Path:     "/tags/" + strconv.FormatInt(int64(id), 10),
+		Token: tagStream(tag.ID), Nav: "tags", Heading: "Tagged " + tag.Name,
+		Path:     "/tags/" + strconv.FormatInt(int64(tag.ID), 10),
 		Empty:    "Nothing carries this tag.",
-		Query:    store.StreamQuery{TagID: id},
+		Query:    store.StreamQuery{TagID: tag.ID},
 		Ordered:  true,
+		Beside:   true,
 		Markable: true,
 	}
 }
@@ -429,6 +457,7 @@ func (s *Server) categorySpec(name string) streamSpec {
 		Empty:      "Nothing stored from the feeds in this category yet.",
 		Query:      store.StreamQuery{Category: name, Categorized: true},
 		Ordered:    true,
+		Beside:     true,
 		Narrowable: true,
 		Markable:   true,
 	}

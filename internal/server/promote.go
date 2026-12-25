@@ -70,5 +70,7 @@ func (s *Server) handlePromoteBody(w http.ResponseWriter, r *http.Request) {
 	// looking at the article and the result is the article, now showing something
 	// else. Saying so matters — two bodies of the same page can look similar enough
 	// that a silent swap reads as nothing having happened.
-	s.serveArticle(w, r, articleID, "This is now the copy shown for this article.")
+	s.serveArticle(w, r, articleID, articleOutcome{
+		Promoted: "This is now the copy shown for this article.",
+	})
 }

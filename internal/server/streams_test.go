@@ -102,7 +102,7 @@ func TestOnlyTheSpanningListsAreNarrowable(t *testing.T) {
 		// reading list holds pages that came from no feed and so have no category at
 		// all; starring is a per-article decision.
 		{"one feed", s.feedSpec(store.Feed{ID: 1, Title: "F"}), false},
-		{"one tag", s.tagSpec(store.TagID(1)), false},
+		{"one tag", s.tagSpec(store.Tag{ID: 1, Name: "T"}), false},
 		{"saved", s.savedSpec(), false},
 		{"starred", s.starredSpec(), false},
 	} {

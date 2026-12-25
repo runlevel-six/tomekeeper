@@ -132,6 +132,10 @@ type StreamQuery struct {
 	// synced are not marked read sight unseen.
 	SortedBefore time.Time
 
+	// SortedFrom, when set, admits only articles whose place in reading order is this
+	// instant or later. The other end of SortedBefore, and a filter like it.
+	SortedFrom time.Time
+
 	// Limit caps the page. Zero means DefaultStreamLimit.
 	Limit int
 
@@ -206,9 +210,16 @@ type streamFilter struct {
 // requires; every other argument is appended and numbered from there, so the
 // caller must add its own arguments after these.
 func (q StreamQuery) filter(userID UserID) streamFilter {
+	return q.filterAfter([]any{userID})
+}
+
+// filterAfter is filter for a statement with arguments of its own already, the first of
+// which must be the user id. Search is one: it narrows by these same predicates, so that
+// a feed, a category or a tag means there exactly what it means to a list.
+func (q StreamQuery) filterAfter(args []any) streamFilter {
 	f := streamFilter{
 		where: []string{visibleArticles},
-		args:  []any{userID},
+		args:  args,
 	}
 
 	add := func(clause string, values ...any) {
@@ -257,6 +268,9 @@ func (q StreamQuery) filter(userID UserID) streamFilter {
 		// with an older publication date escape a mark it was displayed above.
 		add(streamSortKey+` < ?`, q.SortedBefore)
 	}
+	if !q.SortedFrom.IsZero() {
+		add(streamSortKey+` >= ?`, q.SortedFrom)
+	}
 	if q.Categorized {
 		// COALESCE on the way out: a feed filed nowhere has a NULL category_id and
 		// therefore no joined name, so comparing directly to '' would silently match
@@ -284,9 +298,9 @@ func (q StreamQuery) filter(userID UserID) streamFilter {
 // already-read articles into a count of unread ones would simply be a wrong
 // number, then a wrong number of rows written.
 //
-// SortedBefore deliberately survives. It is the one field here that narrows what the
+// SortedBefore deliberately survives, and SortedFrom with it. They narrow what the
 // list contains rather than which slice of it is being looked at, and a bulk mark
-// that discarded it would mark articles the caller explicitly excluded — which for
+// that discarded one would mark articles the caller explicitly excluded — which for
 // the Fever callers is every article that arrived since the client last synced.
 func (q StreamQuery) unreadOnly() StreamQuery {
 	q.UnreadOnly = true

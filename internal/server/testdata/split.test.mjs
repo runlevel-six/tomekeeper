@@ -66,8 +66,9 @@ export async function splitChecks(check) {
   }
 
   {
-    const w = open({ page: "search" });
-    check("search has no split to open into", await w.click(w.link(3)), false);
+    const w = open({ page: "form" });
+    check("a search with nothing found yet has no two halves", w.list, null);
+    check("and j has nothing to move among", (await w.key("j"), w.selected), null);
     check("the script asks the stylesheet's query",
       open().asked.includes("(min-width: 66em) and (scripting: enabled)"), true);
   }
@@ -611,6 +612,97 @@ export async function splitChecks(check) {
     check("and a touch in the list", w.left.length, 0);
     drag(w, w.link(30), [200, 300], [200, 150]);
     check("and with both it follows the link", w.left.join(), "/mark-read?from=unread");
+  }
+
+  // --- search results --------------------------------------------------------
+
+  {
+    const from = 'search-filtered:q="a: b" & c&unread=1';
+    const listPath = "/search?q=%22a%3A+b%22&unread=1";
+    const token = encodeURIComponent(from);
+    const search = (more = {}) => open({ from, listPath, ids: ids(30), storage: new Map(), ...more });
+
+    // What htmx, which runs first, has put there by itself.
+    const session = new Map([["htmx-current-path-for-history", listPath]]);
+    let w = search({ session });
+    check("the address htmx notes is taken out again", session.size, 0);
+    w.scrollList(200);
+    check("a result opens in the pane", await w.click(w.link(4)), true);
+    check("by its own URL, filters and all", w.url, `/articles/4?from=${token}`);
+    check("beside the results", w.shown + " " + w.listShows, "4 true");
+    check("its row is dimmed and selected", w.row(4).classList.contains("is-read") + " " + w.selected, "true 4");
+    check("focus goes to the headline", w.focused.at(-1).el.tagName, "H1");
+
+    // The selection is on another row, which has no buttons.
+    await w.key("j");
+    check("j moves along the results", w.selected + " " + w.shown, "5 4");
+    await w.key("s");
+    check("s stars the open article", w.pressed.at(-1), "/articles/4/star");
+    await w.key("m");
+    check("and m marks it", w.pressed.at(-1), "/articles/4/read");
+    const pushed = w.pushes.length;
+    check("n is not the page's", await w.key("n"), false);
+    check("nor is p", await w.key("p"), false);
+    check("and neither goes anywhere", w.shown + " " + w.pushes.length + " " + w.left.length, `4 ${pushed} 0`);
+    await w.key("o");
+    check("o opens the selected result", w.shown, "5");
+    await w.key("k");
+    await w.key("Enter");
+    check("and so does Enter", w.shown, "4");
+
+    await w.key("l");
+    check("l hides the results", w.listShows, false);
+    await w.key("u");
+    check("u shows them first", w.listShows + " " + w.shown, "true 4");
+    const at = w.list.scrollTop;
+    await w.key("Escape");
+    check("Escape closes the article onto the same search", w.shown + " " + w.url, "null " + listPath);
+    check("with the results as they were", w.list.scrollTop + " " + w.row(4).classList.contains("is-read"), `${at} true`);
+    check("the title is the search's", w.document.title.endsWith("Search — Tomekeeper"), true);
+    check("reload means the search", w.$(".chrome .reload").href, listPath);
+    check("focus is on the result", w.document.activeElement, w.link(4));
+    await w.travel(-1);
+    check("Back opens the article again", w.shown, "4");
+    await w.travel(-3);
+    check("and back past the first shows the same search", w.shown + " " + w.url, "null " + listPath);
+    await w.travel(1);
+    check("Forward opens the first result again", w.shown, "4");
+    check("the document was never left", w.left.length, 0);
+    check("nothing about the search is stored", [...w.storage].join(), "tome:list-hidden,0");
+    check("nor kept in history", /[a-z]: b|unread/.test(JSON.stringify(w.entries.map((e) => e.state))), false);
+
+    w = search();
+    check("Enter in the form is the form's", await w.key("Enter", w.$(".go")), false);
+    check("a link in it is followed", await w.click(w.$(".clear")), false);
+    await w.key("s");
+    check("with nothing open s has nothing to press", w.pressed.length, 0);
+
+    w = search();
+    await w.key("j");
+    w.scrollList(1500);
+    await w.advance(dwell);
+    w.scrollList(2500);
+    await w.advance(quiet);
+    check("scrolling past results marks none", w.marked, "");
+    w.scrollList(30 * rowHeight);
+    drag(w, w.link(30), [200, 300], [200, 150]);
+    check("and there is nothing at their end to pull", w.left.length, 0);
+
+    // An article opened as a page of its own, from the results.
+    w = search({ page: "article", id: 2 });
+    await w.settle();
+    check("an article's page asks for its search", w.requests.map((r) => r.url).join(), "/list?from=" + token);
+    check("and shows it", w.listShows + " " + w.selected, "true 2");
+    await w.click(w.$(".reader-nav a[rel='up']"));
+    check("the way back closes it", w.shown + " " + w.url, "null " + listPath);
+    check("without leaving", w.left.length, 0);
+
+    w = search({ width: narrow });
+    check("below 66em a result is the browser's", await w.click(w.link(4)), false);
+    check("the link is followed", w.left.join(), `/articles/4?from=${token}`);
+    check("nothing is requested", w.requests.length, 0);
+    await w.key("j");
+    check("and results are not rows to move among", w.selected, null);
   }
 
   // --- what is kept in the browser -----------------------------------------

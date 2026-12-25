@@ -164,6 +164,7 @@ func TestAListByItself(t *testing.T) {
 		{"starred", "/starred", filed},
 		{feed, "/feeds/" + strings.TrimPrefix(feed, "feed:"), tr.aliceOnly},
 		{"category:Comics", "/categories?name=Comics", filed},
+		{"search:alpaca", "/search?q=alpaca", tr.aliceOnly},
 	} {
 		from := "?from=" + url.QueryEscape(c.from)
 		before := listOf(t, rd.body(c.page))
@@ -212,7 +213,7 @@ func listOf(t *testing.T, doc string) string {
 func TestNoListForATokenThatIsNotOne(t *testing.T) {
 	rd, tr := readingFixture(t)
 
-	for _, from := range []string{"", "nonsense", "search:alpaca", "attention", "feed:999999", "tag:0",
+	for _, from := range []string{"", "nonsense", "search:", "search-filtered:unread=1", "search-filtered:q=x&feed=0", "attention", "feed:999999", "tag:0",
 		"feed:" + strconv.FormatInt(int64(tr.bobFeed), 10)} {
 		rec := rd.script("/list?from=" + url.QueryEscape(from))
 		if rec.Code != http.StatusNotFound {
@@ -236,12 +237,13 @@ func TestNeitherHalfWithoutASession(t *testing.T) {
 	}
 }
 
-// Only an ordered list has a second half, and every one says what the script needs.
+// Only a list that is read beside an article has a second half, and every one says what
+// the script needs. A search is one once it has been made.
 func TestWhichPagesHaveTwoHalves(t *testing.T) {
 	rd, tr := readingFixture(t)
 	article := "/articles/" + idString(tr.aliceOnly)
 
-	for _, path := range []string{"/", "/all", "/starred", "/saved"} {
+	for _, path := range []string{"/", "/all", "/starred", "/saved", "/search?q=alpaca", "/search?q=zebra"} {
 		body := rd.body(path)
 		for _, want := range []string{` split-view"`, `id="list-pane" data-from="`, `data-path="` + path + `"`,
 			`id="article-pane" hidden>`, `class="list-toggle"`, `aria-controls="list-pane"`, `class="article-slot"`,
@@ -251,8 +253,8 @@ func TestWhichPagesHaveTwoHalves(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/search?q=alpaca", "/attention", "/settings", "/feeds", "/categories",
-		article, article + "?from=nonsense", article + "?from=attention", article + "?from=search:alpaca"} {
+	for _, path := range []string{"/search", "/search?unread=1", "/attention", "/settings", "/feeds", "/categories",
+		article, article + "?from=nonsense", article + "?from=attention", article + "?from=search:"} {
 		body := rd.body(path)
 		for _, never := range []string{"split-view", "list-pane", "article-pane", "list-toggle"} {
 			if strings.Contains(body, never) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 )
 
 // SearchIndex is the seam that lets a different search engine be dropped in
@@ -34,6 +35,10 @@ type SearchIndex interface {
 }
 
 // SearchQuery is a search request.
+//
+// Everything but Text narrows the results, and all of it at once: filters combine with
+// AND. None of them is a search by itself, so a query with no words matches nothing
+// whatever else it carries.
 type SearchQuery struct {
 	// Text is the reader's query, in the syntax websearch_to_tsquery accepts:
 	// bare words, "quoted phrases", OR, and a leading - to exclude.
@@ -42,6 +47,28 @@ type SearchQuery struct {
 	// UnreadOnly and StarredOnly narrow the search the same way the stream does.
 	UnreadOnly  bool
 	StarredOnly bool
+
+	// ReadWithin, when set alongside UnreadOnly, also admits articles read within that
+	// window. For results drawn beside the article that was opened from them, which
+	// opening it marked read. See StreamQuery.ReadWithin.
+	ReadWithin time.Duration
+
+	// FeedID, TagID and Category narrow the search as they do a StreamQuery, whose
+	// predicates they become. An empty Category with Categorized set selects the feeds
+	// that have none.
+	FeedID      FeedID
+	TagID       TagID
+	Category    string
+	Categorized bool
+
+	// From and To are the first and last day whose articles to include, as whole UTC
+	// days. The time of day in either is ignored. Compared with the date the lists sort
+	// by, so an article falls on the day its row says it does.
+	//
+	// Pointers rather than zero times, because the zero time is a day like any other,
+	// and a filter that quietly turned itself off would widen the search.
+	From *time.Time
+	To   *time.Time
 
 	// Limit caps results. Zero means DefaultStreamLimit.
 	Limit int
@@ -186,13 +213,10 @@ func (p *PostgresSearch) statement(userID UserID, q SearchQuery) (string, []any)
 	// preferredBody, because `article_content` holds other readers' forks and matching
 	// their text would leak the existence of a body that is not yours. Visibility is
 	// applied once, at the end, over the union.
-	where := []string{visibleArticles}
-	if q.UnreadOnly {
-		where = append(where, unreadPredicate)
-	}
-	if q.StarredOnly {
-		where = append(where, `COALESCE(st.starred, false)`)
-	}
+	//
+	// The filters go there too, and not into the branches: each branch stays the index
+	// scan it is whatever the reader narrows by, and there is one place to narrow.
+	f := q.narrowing().filterAfter([]any{userID, q.Text, searchConfig, limit})
 
 	// MATERIALIZED, so the query text is parsed into a tsquery once rather than per
 	// branch — and so the two branches provably search for the same thing.
@@ -252,11 +276,38 @@ func (p *PostgresSearch) statement(userID UserID, q SearchQuery) (string, []any)
 			WHERE fi3.article_id = a.id AND f3.user_id = $1
 			ORDER BY fi3.seen_at, fi3.id LIMIT 1
 		) feed ON true
-		WHERE ` + strings.Join(where, "\n\t\t  AND ") + `
+		WHERE ` + strings.Join(f.where, "\n\t\t  AND ") + `
 		ORDER BY rank DESC, a.id DESC
 		LIMIT $4`
 
-	return sql, []any{userID, q.Text, searchConfig, limit}
+	return sql, f.args
+}
+
+// narrowing is the filters as the stream query they mean the same thing as.
+func (q SearchQuery) narrowing() StreamQuery {
+	s := StreamQuery{
+		UnreadOnly:  q.UnreadOnly,
+		ReadWithin:  q.ReadWithin,
+		StarredOnly: q.StarredOnly,
+		FeedID:      q.FeedID,
+		TagID:       q.TagID,
+		Category:    q.Category,
+		Categorized: q.Categorized,
+	}
+	if q.From != nil {
+		s.SortedFrom = utcDay(*q.From)
+	}
+	if q.To != nil {
+		// Up to the start of the next day, which is what makes the last one whole.
+		s.SortedBefore = utcDay(*q.To).AddDate(0, 0, 1)
+	}
+	return s
+}
+
+// utcDay is the start of the UTC day an instant falls on.
+func utcDay(at time.Time) time.Time {
+	y, m, d := at.UTC().Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
 // ExplainQuery returns PostgreSQL's plan for a search.

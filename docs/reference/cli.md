@@ -878,10 +878,10 @@ is there — the same reasoning that makes another reader's article not-found.
 | `GET /categories` | The categories the feeds are filed under |
 | `GET /categories?name=` | One category's articles. Present-but-empty selects the feeds with no category. |
 | `GET /articles/{id}` | The reader. Opening an article marks it read. |
-| `GET /search?q=` | Search results. Matches **titles and bodies**; a title match ranks above any body-only match, and an article that failed extraction is still findable by its title. `websearch_to_tsquery` syntax: bare words, "quoted phrases", `OR`, and a leading `-` to exclude. |
+| `GET /search?q=` | Search results. Matches **titles and bodies**; a title match ranks above any body-only match, and an article that failed extraction is still findable by its title. `websearch_to_tsquery` syntax: bare words, "quoted phrases", `OR`, and a leading `-` to exclude. Narrowed by the [filters](#search-filters), which are parameters of the same address. |
 | `GET /feeds` | Feed list, health, and tags. `?sort=` and `?dir=` order it, `?q=` and `?health=` filter it, `?edit=<id>` opens one subscription in the form at the top. |
 | `GET /feeds/{id}` | One feed's articles |
-| `GET /tags/{id}` | One tag's articles |
+| `GET /tags/{id}` | One tag's articles, headed with its name. `404` for a tag that is not the reader's. |
 | `GET /attention` | Articles that did not come through cleanly: failed, withheld by robots.txt, waiting on something an operator controls, or missing images. Each row reports how much visible text the served page carried, which is what distinguishes a JavaScript shell from a page that wants a CSS selector. |
 | `GET /attention/audit` | Bodies that may not be the article they claim to be: three lenses over what this reader reads. Its own page rather than a section of the queue above, because the lenses cost about a second on a real archive. Read-only. |
 | `GET /reprocess` | Re-extract this reader's archive from the pages already stored. Counts what would move before anything is queued. |
@@ -908,6 +908,8 @@ is there — the same reasoning that makes another reader's article not-found.
 | `POST /articles/{id}/read` | Mark read or unread. `on=true` or `on=false`. |
 | `POST /articles/{id}/star` | Star or unstar. Same form field. |
 | `POST /articles/{id}/keep` | Keep permanently, or stop. Same form field. |
+| `POST /articles/{id}/tags` | Add a tag. `name=`, and `?from=` as the article has it. See [tagging an article](#tagging-an-article). |
+| `POST /articles/{id}/tags/{tag}/remove` | Take a tag off. `{tag}` is its id. Same `?from=`. |
 | `POST /articles/{id}/promote` | Show a different stored body. `body=` is its id. |
 | `POST /save` | Save a page by hand. `url=`. |
 | `POST /import` | Import an uploaded reading library. `library=` is the file; `report_only=true` reports without importing. |
@@ -1233,7 +1235,7 @@ Which lists may be marked, and why it is a short list:
 |---|---|---|
 | Unread, Everything, a feed, a tag, a category | Yes | The list is a filter, and the filter is what gets applied. |
 | Starred, Saved | No | Hand-picked, one article at a time; a bulk control over them answers a question nobody asked. |
-| Search | **No** | Results are ranked against a query string, so the list carries no filter to scope a mark by — applying its empty query would mark the whole archive read from a page showing four results. |
+| Search | **No** | Results are ranked against a query string, with or without [filters](#search-filters), so the list carries no filter to scope a mark by — applying its empty query would mark the whole archive read from a page showing four results. |
 | Attention | No | A worklist selected by fetch status, not a reading order. |
 
 Anything else — an unknown token, a feed belonging to somebody else, a list that
@@ -1629,7 +1631,8 @@ An article link carries the list it was opened from, as `?from=<token>`:
 | `tag:{id}` | One tag |
 | `category:{name}` | One category, `{name}` verbatim |
 | `unread-category:{name}` | The unread list narrowed to one category |
-| `search:{text}` | The search that found it |
+| `search:{text}` | The search that found it, `{text}` verbatim |
+| `search-filtered:{query}` | The same with [filters](#search-filters), `{query}` being the query string of its page |
 | `attention` | The attention queue |
 
 The reader uses it for two controls that the browser cannot supply: a way back to
@@ -1637,8 +1640,8 @@ the list, and previous/next *within that list*. Installed as a web app there is 
 back button at all, and even in a browser the back button cannot say what the next
 article is.
 
-An unrecognized token — a hand-edited URL, or a feed that is not the reader's —
-falls back to a way back to the unread list, and no previous/next. `search:` and
+An unrecognized token — a hand-edited URL, or a feed or tag that is not the reader's —
+falls back to a way back to the unread list, and no previous/next. The two searches and
 `attention` grant a way back but no previous/next: search results are ranked by
 relevance and the attention queue is a worklist, and neither is a reading order.
 
@@ -1652,6 +1655,57 @@ Every token has the variable part last, which is why the narrowed unread list is
 from somebody else's reader and may contain a colon — "Cooking: BBQ" is a plausible
 folder — so the argument has to be taken whole rather than split.
 
+### Search filters
+
+**Filters**, under the search box, narrows a search. Each filter is a parameter of
+`/search`, and an article has to pass all that are set:
+
+| Parameter | Value | Admits |
+|---|---|---|
+| `feed` | A feed's id | Articles that feed carried |
+| `category` | A category's id, or `none` | Articles from the feeds filed under it. `none` is the feeds with no category, which is not the same as leaving this out. |
+| `tag` | A tag's id | Articles carrying it |
+| `since`, `until` | A day, `2026-03-31` | Articles dated from the first to the last, both included |
+| `unread` | `1` | Unread articles |
+| `starred` | `1` | Starred articles |
+
+A feed, a category and a tag mean what they do in the lists of those names. A date is the
+one the lists sort by: when the article was published, or when it arrived if its feed did
+not say. Days are whole days in UTC.
+
+The address holds the whole search, so it can be bookmarked and reloaded. Filters that
+are not set are left out of it: a form sends an empty field for each, and `/search`
+redirects to the address without them. What is set is listed under the button, also when
+the filters are folded away, with one link that clears them and keeps the words.
+
+Filters narrow a search and do not make one. Without words nothing is searched, and the
+page keeps the filters and says that words are needed. Nothing is searched either when a
+filter cannot be applied: a value that means nothing, the same filter twice, or a feed,
+category or tag the reader does not have. The page says which. Leaving that filter out
+would show more than was asked for as if it were the answer. Another reader's gets the
+same words as one that never existed.
+
+### Tagging an article
+
+An article's tags are in its header, each a link to its list with a button that takes it
+off. **Add tag** opens a field that suggests the reader's other tags and accepts any new
+name. With JavaScript a change redraws the tags and nothing else; without it the browser
+returns to the article, and to the list it was opened from after that.
+
+- A name is trimmed, and can have at most 100 characters. One that is empty or longer is
+  refused with the reason. An import keeps longer ones.
+- Case does not matter: "Rust" and "rust" are one tag, under the spelling it was first
+  given.
+- Adding a tag the article already has changes nothing and is not an error.
+- Taking a tag off the last article that carries it deletes the tag, so that a typing
+  mistake is not suggested afterwards. That counts articles the reader can no longer
+  see, such as those of a feed they have left.
+- An article the reader cannot see and a tag that is not theirs are both `404`, and
+  neither leaves a tag behind.
+
+Tags are each reader's own. They do not change how long an article is kept: see
+[retention](retention.md#what-is-protected).
+
 ### The list beside the article
 
 On a screen with room for both, a list keeps its place as a column and the article
@@ -1663,10 +1717,10 @@ opens next to it.
 | Between 66em (1056px) and 87.5em | The list and the article. The sidebar is behind the **Menu** button, and the header leaves out its section links, which the sidebar has. |
 | Narrower than 66em | One at a time: the list is a page, and each article is a page, with [a bar under it](#the-bar-under-an-article). |
 
-It applies to the lists with a reading order: Unread, Unread narrowed to a category,
-Everything, Starred, Saved, a feed, a category and a tag. Search, Attention, every
-other page, and an article opened from a bare link are one column at every width. So
-is everything with JavaScript off, or in a browser without the `scripting` media
+It applies to Unread, Unread narrowed to a category, Everything, Starred, Saved, a
+feed, a category, a tag, and the results of a search, with its form above them. The
+search page before anything has been searched for, Attention, every other page, and an
+article opened from a bare link are one column at every width. So is everything with JavaScript off, or in a browser without the `scripting` media
 query, because it is the script that fills the second column.
 
 Nothing opens by itself, since opening an article marks it read. Until one is chosen
@@ -1678,14 +1732,20 @@ button, is left to the browser.
 **Hide list**, above the article, gives the article the whole width, and **Show list**
 brings the list back; `l` does the same. Whether it is hidden is remembered in the
 browser's `localStorage`, which holds that and no article, title or list. With no
-article open the list always shows.
+article open the list always shows. Nothing about a search is kept in the browser's
+storage: the search is in the address, as it is without this.
+
+Search results are a list to pick from and not a reading order, so here too they have no
+previous or next, no bulk mark and no marking on scroll. They have no buttons either. The
+search itself decides what is in them: opening a result dims it, and with the unread
+filter on it stays where it was until the search is made again.
 
 The page around the two is not fetched again. The script asks for:
 
 | Request | Answer |
 |---|---|
 | `GET /articles/{id}?from=…&pane=1`, with the `HX-Request` header | The article alone, from the template its page uses, with its row's controls out of band and the unread total in `HX-Trigger`. It marks the article read, as the page does. Without the header this is the page. |
-| `GET /list?from=…` | The list a [token](#navigation-between-lists-and-articles) names, as its page draws it. Asked for by an article opened as a page of its own, once, and never below 66em or while the list is hidden. The unread lists admit articles read in the last 30 minutes, so the open one is there. `404` for an unrecognized token, another reader's feed, `search:` and `attention`. |
+| `GET /list?from=…` | The list a [token](#navigation-between-lists-and-articles) names, as its page draws it. Asked for by an article opened as a page of its own, once, and never below 66em or while the list is hidden. The unread lists admit articles read in the last 30 minutes, so the open one is there, and so does a search with the unread filter. `404` for an unrecognized token, another reader's feed or tag, `attention`, and a search with no words or a filter that cannot be applied. |
 
 Both are `Cache-Control: private, no-store`, and both carry `Tome-Pane: article` or
 `Tome-Pane: list`. The script inserts nothing without that header: an error, a redirect
@@ -1782,8 +1842,8 @@ OPML file listed outside any folder — has to be selectable *and* distinguishab
 "do not filter at all", which one form value cannot express and two hrefs can.
 
 The control is not offered on the lists where it would be meaningless: a feed is
-already inside one category, a tag deliberately crosses them, search has its own
-query, and the reading list holds pages that came from no feed and therefore have no
+already inside one category, a tag deliberately crosses them, search has a
+[filter](#search-filters) for it, and the reading list holds pages that came from no feed and therefore have no
 category. It is also not drawn when there is only one bucket to choose from.
 
 The names come from `ListCategoryNames`, which reads `feeds` alone. The counts on the
@@ -1831,7 +1891,8 @@ two places to act:
 - `j` and `k` move the selection in the list, and `o` or `Enter` opens it. `n` and `p`
   open the next and previous article next to the list, and the selection follows.
 - `s` and `m` act on the selected entry, or on the open article when no entry is
-  selected or the list is hidden.
+  selected or the list is hidden. Search results have no buttons to press, so beside
+  them it is always the open article, and `n` and `p` do nothing.
 - `↑` and `↓` scroll the article, unless focus is in the list, where they move the
   selection. An article with no list beside it always scrolls.
 - `u` and `Escape` first show the list if it is hidden. Otherwise they close the

@@ -36,6 +36,30 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+### Added
+
+- **Tag an article from its header.** Each tag has a button that takes it off, and **Add
+  tag** suggests the tags you have and accepts a new name. It works without JavaScript.
+  A tag goes when the last article carrying it loses it. Tags do not change how long an
+  article is kept. See [Tagging an article](docs/reference/cli.md#tagging-an-article).
+- **Search filters**: feed, category, tag, a range of dates, unread and starred, in any
+  combination. They are in the address, so a filtered search can be bookmarked. See
+  [Search filters](docs/reference/cli.md#search-filters).
+- **Search results beside the open article**, from about 1050px, as the other lists
+  already were. The arrows, `j`, `k` and `Enter` move among them and open them.
+
+### Changed
+
+- The list of a tag is headed with the tag's name, and one that is missing or somebody
+  else's is not found rather than an empty list.
+- A search that found something no longer puts the cursor in the search box, so that the
+  keys work on the results. `/` and a search that found nothing still do.
+
+### Fixed
+
+- The address of each page, with the words of a search in it, was left in the browser's
+  session storage by htmx until the tab was closed. It is taken out as the page loads.
+
 ## [v1.9.0] — 2026-12-24
 
 A minor release because it adds features: no migration, no extractor change. Change
