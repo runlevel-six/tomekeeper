@@ -36,6 +36,11 @@ happens, because it is the one change that wants a follow-up command
 
 ## [Unreleased]
 
+## [v1.10.0] — 2026-12-25
+
+A minor release because it adds features: no migration, no extractor change. Change
+the tag and apply.
+
 ### Added
 
 - **Tag an article from its header.** Each tag has a button that takes it off, and **Add
@@ -1674,7 +1679,8 @@ about 2,100 articles from 66 feeds (2,131 at the time of writing).
   [Back up and restore](docs/how-to/back-up-and-restore.md).
 - **JavaScript-rendered sites are not archived.** No headless browser, by choice.
 
-[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.9.0...HEAD
+[Unreleased]: https://github.com/runlevel-six/tomekeeper/compare/v1.10.0...HEAD
+[v1.10.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.9.0...v1.10.0
 [v1.9.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.8.0...v1.9.0
 [v1.8.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.7.0...v1.8.0
 [v1.7.0]: https://github.com/runlevel-six/tomekeeper/compare/v1.6.1...v1.7.0
